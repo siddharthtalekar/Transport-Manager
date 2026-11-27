@@ -34,6 +34,7 @@ export interface TripItemSummaryInput {
   vegetableName: string;
   crates: number;
   amountPaise: number;
+  bhadaPaise?: number;
 }
 
 export interface VegetableSummary {
@@ -41,6 +42,7 @@ export interface VegetableSummary {
   vegetableName: string;
   totalCrates: number;
   totalAmountPaise: number;
+  totalBhadaPaise: number;
 }
 
 export interface FarmerSummary {
@@ -49,11 +51,13 @@ export interface FarmerSummary {
   farmerVillage: string;
   totalCrates: number;
   totalAmountPaise: number;
+  totalBhadaPaise: number;
 }
 
 export interface TripSummary {
   totalCrates: number;
   totalAmountPaise: number;
+  totalBhadaPaise: number;
   byVegetable: VegetableSummary[];
   byFarmer: FarmerSummary[];
 }
@@ -63,21 +67,26 @@ export function summarizeTripItems(items: TripItemSummaryInput[]): TripSummary {
   const farmerMap = new Map<string, FarmerSummary>();
   let totalCrates = 0;
   let totalAmountPaise = 0;
+  let totalBhadaPaise = 0;
 
   for (const item of items) {
+    const bhada = item.bhadaPaise ?? 0;
     totalCrates += item.crates;
     totalAmountPaise += item.amountPaise;
+    totalBhadaPaise += bhada;
 
     const existingVeg = vegMap.get(item.vegetableId);
     if (existingVeg) {
       existingVeg.totalCrates += item.crates;
       existingVeg.totalAmountPaise += item.amountPaise;
+      existingVeg.totalBhadaPaise += bhada;
     } else {
       vegMap.set(item.vegetableId, {
         vegetableId: item.vegetableId,
         vegetableName: item.vegetableName,
         totalCrates: item.crates,
         totalAmountPaise: item.amountPaise,
+        totalBhadaPaise: bhada,
       });
     }
 
@@ -85,6 +94,7 @@ export function summarizeTripItems(items: TripItemSummaryInput[]): TripSummary {
     if (existingFarmer) {
       existingFarmer.totalCrates += item.crates;
       existingFarmer.totalAmountPaise += item.amountPaise;
+      existingFarmer.totalBhadaPaise += bhada;
     } else {
       farmerMap.set(item.farmerId, {
         farmerId: item.farmerId,
@@ -92,6 +102,7 @@ export function summarizeTripItems(items: TripItemSummaryInput[]): TripSummary {
         farmerVillage: item.farmerVillage,
         totalCrates: item.crates,
         totalAmountPaise: item.amountPaise,
+        totalBhadaPaise: bhada,
       });
     }
   }
@@ -99,6 +110,7 @@ export function summarizeTripItems(items: TripItemSummaryInput[]): TripSummary {
   return {
     totalCrates,
     totalAmountPaise,
+    totalBhadaPaise,
     byVegetable: Array.from(vegMap.values()).sort((a, b) => b.totalCrates - a.totalCrates),
     byFarmer: Array.from(farmerMap.values()).sort((a, b) => b.totalCrates - a.totalCrates),
   };

@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { useTranslation } from 'react-i18next';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BorderRadius, Colors, Spacing, TouchTarget, Typography } from '@/theme';
+import { BorderRadius, Colors, Spacing, Typography } from '@/theme';
 import { EmptyStateCard, PrimaryButton, StatCard } from '@/components';
 import { formatDate, formatRupees } from '@/utils/formatters';
 import {
@@ -11,43 +11,24 @@ import {
   listTrips,
   type TripListItem,
 } from '@/features/trips/tripsRepo';
-import type { TripStatus } from '@/features/trips/tripCalculations';
 import { TripFormModal, type TripFormValues } from '@/features/trips/TripFormModal';
-
-type TripFilter = 'all' | TripStatus;
-
-const STATUS_BADGE_STYLES: Record<TripStatus, { bg: string; text: string }> = {
-  draft: { bg: '#F1F5F9', text: '#475569' },
-  loaded: { bg: Colors.primarySurface, text: Colors.primary },
-  sold: { bg: Colors.warningSurface, text: Colors.warning },
-  settled: { bg: Colors.successSurface, text: Colors.success },
-};
 
 export default function TripsScreen() {
   const { t } = useTranslation();
   const router = useRouter();
-  const [statusFilter, setStatusFilter] = useState<TripFilter>('all');
   const [tripsList, setTripsList] = useState<TripListItem[]>([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   const loadTrips = useCallback(() => {
-    const data = listTrips(statusFilter);
+    const data = listTrips('all');
     setTripsList(data);
-  }, [statusFilter]);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       loadTrips();
     }, [loadTrips]),
   );
-
-  const filters: { key: TripFilter; label: string }[] = [
-    { key: 'all', label: t('common.all') },
-    { key: 'draft', label: t('trips.status.draft') },
-    { key: 'loaded', label: t('trips.status.loaded') },
-    { key: 'sold', label: t('trips.status.sold') },
-    { key: 'settled', label: t('trips.status.settled') },
-  ];
 
   const handleCreateTrip = (values: TripFormValues) => {
     const newId = createTrip(values);
@@ -57,7 +38,6 @@ export default function TripsScreen() {
   };
 
   const totalCrates = tripsList.reduce((sum, item) => sum + item.totalCrates, 0);
-  const activeCount = tripsList.filter((item) => item.status !== 'settled').length;
 
   return (
     <View style={styles.root}>
@@ -68,8 +48,8 @@ export default function TripsScreen() {
       >
         <View style={styles.statsRow}>
           <StatCard
-            label={t('home.activeTrips')}
-            value={String(activeCount)}
+            label={t('trips.title')}
+            value={String(tripsList.length)}
             icon="car-outline"
             tone="primary"
           />
@@ -88,26 +68,6 @@ export default function TripsScreen() {
           style={styles.cta}
         />
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
-          {filters.map((f) => {
-            const active = statusFilter === f.key;
-            return (
-              <TouchableOpacity
-                key={f.key}
-                style={[styles.chip, active && styles.chipActive]}
-                onPress={() => setStatusFilter(f.key)}
-                activeOpacity={0.75}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>{f.label}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
         {tripsList.length === 0 ? (
           <EmptyStateCard
             icon="car-outline"
@@ -118,41 +78,43 @@ export default function TripsScreen() {
           />
         ) : (
           <View style={styles.list}>
-            {tripsList.map((trip) => {
-              const badge = STATUS_BADGE_STYLES[trip.status];
-              return (
-                <TouchableOpacity
-                  key={trip.id}
-                  style={styles.tripCard}
-                  activeOpacity={0.75}
-                  onPress={() =>
-                    router.push({ pathname: '/trips/[id]', params: { id: trip.id } })
-                  }
-                >
-                  <View style={styles.cardTop}>
-                    <View style={styles.cardTitleWrap}>
-                      <Text style={styles.destination} numberOfLines={1}>
-                        {trip.destination || trip.vehicleNo || t('trips.title')}
-                      </Text>
-                      <Text style={styles.metaText}>
-                        {formatDate(trip.tripDate)}
-                        {trip.vehicleNo ? `  ·  ${trip.vehicleNo}` : ''}
-                        {trip.driver ? `  ·  ${trip.driver}` : ''}
-                      </Text>
-                    </View>
-                    <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
-                      <Text style={[styles.statusText, { color: badge.text }]}>
-                        {t(`trips.status.${trip.status}`)}
-                      </Text>
-                    </View>
+            {tripsList.map((trip) => (
+              <TouchableOpacity
+                key={trip.id}
+                style={styles.tripCard}
+                activeOpacity={0.75}
+                onPress={() =>
+                  router.push({ pathname: '/trips/[id]', params: { id: trip.id } })
+                }
+              >
+                <View style={styles.cardTop}>
+                  <View style={styles.cardTitleWrap}>
+                    <Text style={styles.destination} numberOfLines={1}>
+                      {trip.destination || trip.vehicleNo || t('trips.title')}
+                    </Text>
+                    <Text style={styles.metaText}>
+                      {formatDate(trip.tripDate)}
+                      {trip.vehicleNo ? `  ·  ${trip.vehicleNo}` : ''}
+                      {trip.driver ? `  ·  ${trip.driver}` : ''}
+                    </Text>
                   </View>
+                </View>
 
                   <View style={styles.cardBottom}>
-                    <View style={styles.metricPill}>
-                      <Ionicons name="cube-outline" size={16} color={Colors.primary} />
-                      <Text style={styles.metricText}>
-                        {trip.totalCrates} {t('trips.crates')}
-                      </Text>
+                    <View style={styles.leftPills}>
+                      <View style={styles.metricPill}>
+                        <Ionicons name="cube-outline" size={16} color={Colors.primary} />
+                        <Text style={styles.metricText}>
+                          {trip.totalCrates} {t('trips.crates')}
+                        </Text>
+                      </View>
+                      {trip.totalBhadaPaise > 0 ? (
+                        <View style={styles.bhadaPill}>
+                          <Text style={styles.bhadaPillText}>
+                            {t('trips.bhada')}: {formatRupees(trip.totalBhadaPaise)}
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
                     <View style={styles.cardRight}>
                       <Text style={styles.amountText}>
@@ -162,8 +124,7 @@ export default function TripsScreen() {
                     </View>
                   </View>
                 </TouchableOpacity>
-              );
-            })}
+              ))}
           </View>
         )}
       </ScrollView>
@@ -192,33 +153,6 @@ const styles = StyleSheet.create({
   },
   cta: {
     marginBottom: Spacing.md,
-  },
-  filterRow: {
-    gap: Spacing.sm,
-    paddingBottom: Spacing.md,
-  },
-  chip: {
-    minHeight: TouchTarget - 8,
-    paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  chipActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  chipText: {
-    fontSize: Typography.sizes.sm,
-    color: Colors.textSecondary,
-    fontWeight: Typography.weights.medium,
-  },
-  chipTextActive: {
-    color: Colors.textInverse,
-    fontWeight: Typography.weights.semibold,
   },
   list: {
     gap: Spacing.sm,
@@ -255,15 +189,6 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginTop: 2,
   },
-  statusBadge: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-    borderRadius: BorderRadius.full,
-  },
-  statusText: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.bold,
-  },
   cardBottom: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -271,6 +196,13 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: Colors.border,
     paddingTop: Spacing.sm,
+  },
+  leftPills: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    flex: 1,
+    marginRight: Spacing.sm,
   },
   metricPill: {
     flexDirection: 'row',
@@ -280,6 +212,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.sm,
     paddingVertical: 4,
     borderRadius: BorderRadius.sm,
+  },
+  bhadaPill: {
+    backgroundColor: Colors.warningSurface,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.sm,
+  },
+  bhadaPillText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.warning,
   },
   metricText: {
     fontSize: Typography.sizes.sm,

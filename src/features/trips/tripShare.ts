@@ -32,8 +32,12 @@ export function buildTripShareText(detail: TripDetail, lang: string): string {
         item.ratePerCratePaise > 0
           ? ` @ ${formatRupees(item.ratePerCratePaise)} = ${formatRupees(item.amountPaise)}`
           : '';
+      const bhadaPart =
+        item.bhadaPaise > 0
+          ? ` | Bhada: ${formatRupees(item.bhadaPaise)} (${formatRupees(item.bhadaPerCratePaise)}/crate)`
+          : '';
       lines.push(
-        `${idx + 1}. ${item.farmerName}${item.farmerVillage ? ` (${item.farmerVillage})` : ''} — ${vegName}: ${item.crates} crates${ratePart}`,
+        `${idx + 1}. ${item.farmerName}${item.farmerVillage ? ` (${item.farmerVillage})` : ''} — ${vegName}: ${item.crates} crates${ratePart}${bhadaPart}`,
       );
     });
   }
@@ -56,6 +60,9 @@ export function buildTripShareText(detail: TripDetail, lang: string): string {
 
   lines.push('');
   lines.push(`*Total Crates:* ${detail.summary.totalCrates}`);
+  if (detail.summary.totalBhadaPaise > 0) {
+    lines.push(`*Total Bhada:* ${formatRupees(detail.summary.totalBhadaPaise)}`);
+  }
   if (detail.summary.totalAmountPaise > 0) {
     lines.push(`*Total Amount:* ${formatRupees(detail.summary.totalAmountPaise)}`);
   }
@@ -93,6 +100,7 @@ export function buildTripPdfHtml(detail: TripDetail, lang: string): string {
           <td>${escapeHtml(item.farmerName)}${item.farmerVillage ? `<br/><small>${escapeHtml(item.farmerVillage)}</small>` : ''}</td>
           <td>${escapeHtml(vegName)}</td>
           <td class="num">${item.crates}</td>
+          <td class="num">${item.bhadaPaise > 0 ? formatRupees(item.bhadaPaise) : '-'}</td>
           <td class="num">${item.ratePerCratePaise > 0 ? formatRupees(item.ratePerCratePaise) : '-'}</td>
           <td class="num">${item.amountPaise > 0 ? formatRupees(item.amountPaise) : '-'}</td>
         </tr>
@@ -147,15 +155,17 @@ export function buildTripPdfHtml(detail: TripDetail, lang: string): string {
         <th>Farmer</th>
         <th>Vegetable</th>
         <th class="num">Crates</th>
+        <th class="num">Bhada</th>
         <th class="num">Rate</th>
         <th class="num">Amount</th>
       </tr>
     </thead>
     <tbody>
-      ${itemRows || '<tr><td colspan="6">No items</td></tr>'}
+      ${itemRows || '<tr><td colspan="7">No items</td></tr>'}
       <tr class="totals">
         <td colspan="3">Total</td>
         <td class="num">${detail.summary.totalCrates}</td>
+        <td class="num">${formatRupees(detail.summary.totalBhadaPaise)}</td>
         <td></td>
         <td class="num">${formatRupees(detail.summary.totalAmountPaise)}</td>
       </tr>

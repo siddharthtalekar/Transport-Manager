@@ -26,6 +26,7 @@ import { formatDate, formatRupees, rupeesToPaise } from '@/utils/formatters';
 import {
   addTripItem,
   applyMarketRates,
+  applyTripBhada,
   deleteTripItem,
   getLocalizedVegetableName,
   getTripDetail,
@@ -35,18 +36,12 @@ import {
   softDeleteTrip,
   updateTrip,
   updateTripItem,
-  updateTripStatus,
   type FarmerOption,
   type TripDetail,
   type TripItemView,
   type VegetableOption,
 } from '@/features/trips/tripsRepo';
-import {
-  computeItemAmountPaise,
-  getNextTripStatus,
-  TRIP_STATUS_FLOW,
-  type TripStatus,
-} from '@/features/trips/tripCalculations';
+import { computeItemAmountPaise } from '@/features/trips/tripCalculations';
 import { shareTripAsPdf, shareTripAsText } from '@/features/trips/tripShare';
 import { TripFormModal, type TripFormValues } from '@/features/trips/TripFormModal';
 
@@ -66,12 +61,14 @@ export default function TripDetailScreen() {
   const [showItemModal, setShowItemModal] = useState(false);
   const [editingItem, setEditingItem] = useState<TripItemView | null>(null);
   const [showRatesModal, setShowRatesModal] = useState(false);
+  const [showBhadaModal, setShowBhadaModal] = useState(false);
 
   // Item form state
   const [selectedFarmerId, setSelectedFarmerId] = useState('');
   const [selectedVegId, setSelectedVegId] = useState('');
   const [cratesText, setCratesText] = useState('');
   const [rateText, setRateText] = useState('');
+  const [bhadaRateText, setBhadaRateText] = useState('');
 
   // Quick-add farmer inline state
   const [showQuickFarmer, setShowQuickFarmer] = useState(false);
@@ -79,8 +76,9 @@ export default function TripDetailScreen() {
   const [qfVillage, setQfVillage] = useState('');
   const [qfPhone, setQfPhone] = useState('');
 
-  // Market rates state
+  // Market rates state & bulk bhada state
   const [marketRateInputs, setMarketRateInputs] = useState<Record<string, string>>({});
+  const [bulkBhadaText, setBulkBhadaText] = useState('');
 
   const refresh = useCallback(() => {
     if (!id) return;
@@ -121,6 +119,7 @@ export default function TripDetailScreen() {
     setSelectedVegId(vegetablesList[0]?.id ?? '');
     setCratesText('');
     setRateText('');
+    setBhadaRateText('');
     setShowQuickFarmer(false);
     setShowItemModal(true);
   };
@@ -131,6 +130,7 @@ export default function TripDetailScreen() {
     setSelectedVegId(item.vegetableId);
     setCratesText(String(item.crates));
     setRateText(item.ratePerCratePaise > 0 ? String(item.ratePerCratePaise / 100) : '');
+    setBhadaRateText(item.bhadaPerCratePaise > 0 ? String(item.bhadaPerCratePaise / 100) : '');
     setShowQuickFarmer(false);
     setShowItemModal(true);
   };
@@ -166,6 +166,8 @@ export default function TripDetailScreen() {
     }
     const parsedRate = rateText.trim() ? rupeesToPaise(rateText.trim()) : 0;
     const ratePerCratePaise = isNaN(parsedRate) || parsedRate < 0 ? 0 : parsedRate;
+    const parsedBhada = bhadaRateText.trim() ? rupeesToPaise(bhadaRateText.trim()) : 0;
+    const bhadaPerCratePaise = isNaN(parsedBhada) || parsedBhada < 0 ? 0 : parsedBhada;
 
     if (editingItem) {
       updateTripItem(editingItem.id, {
@@ -173,6 +175,7 @@ export default function TripDetailScreen() {
         vegetableId: selectedVegId,
         crates,
         ratePerCratePaise,
+        bhadaPerCratePaise,
       });
     } else {
       addTripItem({
@@ -181,6 +184,7 @@ export default function TripDetailScreen() {
         vegetableId: selectedVegId,
         crates,
         ratePerCratePaise,
+        bhadaPerCratePaise,
       });
     }
     setShowItemModal(false);
@@ -227,9 +231,12 @@ export default function TripDetailScreen() {
     refresh();
   };
 
-  const handleStatusChange = (status: TripStatus) => {
+  const handleApplyBulkBhada = () => {
     if (!id) return;
-    updateTripStatus(id, status);
+    const paise = bulkBhadaText.trim() ? rupeesToPaise(bulkBhadaText.trim()) : 0;
+    const safePaise = isNaN(paise) || paise < 0 ? 0 : paise;
+    applyTripBhada(id, safePaise);
+    setShowBhadaModal(false);
     refresh();
   };
 
@@ -280,6 +287,13 @@ export default function TripDetailScreen() {
     return computeItemAmountPaise(crates, rate);
   }, [cratesText, rateText]);
 
+  const liveBhadaPreviewPaise = useMemo(() => {
+    const crates = parseInt(cratesText, 10);
+    const rate = bhadaRateText.trim() ? rupeesToPaise(bhadaRateText.trim()) : 0;
+    if (isNaN(crates) || crates <= 0 || isNaN(rate) || rate < 0) return 0;
+    return computeItemAmountPaise(crates, rate);
+  }, [cratesText, bhadaRateText]);
+
   if (!detail) {
     return (
       <View style={styles.emptyWrap}>
@@ -288,8 +302,6 @@ export default function TripDetailScreen() {
       </View>
     );
   }
-
-  const nextStatus = getNextTripStatus(detail.status);
 
   return (
     <View style={styles.root}>
@@ -327,11 +339,6 @@ export default function TripDetailScreen() {
                 {detail.driver ? `  ·  ${detail.driver}` : ''}
               </Text>
             </View>
-            <View style={styles.heroStatusPill}>
-              <Text style={styles.heroStatusText}>
-                {t(`trips.status.${detail.status}`)}
-              </Text>
-            </View>
           </View>
 
           <View style={styles.heroMetrics}>
@@ -343,6 +350,13 @@ export default function TripDetailScreen() {
             <View style={styles.heroMetricBox}>
               <Text style={styles.heroMetricVal}>{detail.summary.totalCrates}</Text>
               <Text style={styles.heroMetricLbl}>{t('trips.totalCrates')}</Text>
+            </View>
+            <View style={styles.heroDivider} />
+            <View style={styles.heroMetricBox}>
+              <Text style={styles.heroMetricVal} numberOfLines={1} adjustsFontSizeToFit>
+                {formatRupees(detail.summary.totalBhadaPaise)}
+              </Text>
+              <Text style={styles.heroMetricLbl}>{t('trips.totalBhada')}</Text>
             </View>
             <View style={styles.heroDivider} />
             <View style={styles.heroMetricBox}>
@@ -412,6 +426,13 @@ export default function TripDetailScreen() {
                           {item.crates} {t('trips.crates')}
                         </Text>
                       </View>
+                      {item.bhadaPaise > 0 ? (
+                        <View style={styles.bhadaPill}>
+                          <Text style={styles.bhadaPillText}>
+                            {t('trips.bhada')}: {formatRupees(item.bhadaPaise)}
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
                   </View>
 
@@ -445,13 +466,23 @@ export default function TripDetailScreen() {
           </View>
         )}
 
-        {/* OTHER INFO: Actions, Market Rates, Share, Status & Summaries */}
+        {/* OTHER INFO: Actions, Market Rates, Set Bhada, Share, Status & Summaries */}
         {detail.items.length > 0 ? (
           <View style={styles.actionRow}>
             <PrimaryButton
               label={t('trips.enterMarketRates')}
               icon="pricetag-outline"
               onPress={openMarketRates}
+              style={{ flex: 1 }}
+            />
+            <PrimaryButton
+              label={t('trips.setBhadaAll')}
+              icon="cash-outline"
+              variant="outline"
+              onPress={() => {
+                setBulkBhadaText('');
+                setShowBhadaModal(true);
+              }}
               style={{ flex: 1 }}
             />
           </View>
@@ -472,36 +503,6 @@ export default function TripDetailScreen() {
             onPress={handleSharePdf}
             style={{ flex: 1 }}
           />
-        </View>
-
-        {/* Status Flow Bar */}
-        <View style={styles.card}>
-          <View style={styles.statusFlowRow}>
-            {TRIP_STATUS_FLOW.map((st) => {
-              const active = detail.status === st;
-              return (
-                <TouchableOpacity
-                  key={st}
-                  style={[styles.statusStep, active && styles.statusStepActive]}
-                  onPress={() => handleStatusChange(st)}
-                  activeOpacity={0.75}
-                >
-                  <Text style={[styles.statusStepText, active && styles.statusStepTextActive]}>
-                    {t(`trips.status.${st}`)}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-          {nextStatus ? (
-            <PrimaryButton
-              label={`${t('trips.advanceStatus')} ${t(`trips.status.${nextStatus}`)}`}
-              icon="arrow-forward-circle-outline"
-              variant="outline"
-              onPress={() => handleStatusChange(nextStatus)}
-              style={{ marginTop: Spacing.sm }}
-            />
-          ) : null}
         </View>
 
         {/* Summary by Vegetable & Farmer */}
@@ -667,12 +668,31 @@ export default function TripDetailScreen() {
                 placeholderTextColor={Colors.textDisabled}
               />
 
-              {liveItemPreviewPaise > 0 ? (
+              {/* Optional Bhada per crate */}
+              <Text style={styles.label}>{t('trips.bhadaPerCrate')}</Text>
+              <TextInput
+                style={styles.input}
+                value={bhadaRateText}
+                onChangeText={setBhadaRateText}
+                keyboardType="decimal-pad"
+                placeholder="e.g. 20"
+                placeholderTextColor={Colors.textDisabled}
+              />
+
+              {liveItemPreviewPaise > 0 || liveBhadaPreviewPaise > 0 ? (
                 <View style={styles.previewBanner}>
-                  <Text style={styles.previewLabel}>{t('trips.amount')}</Text>
-                  <Text style={styles.previewValue}>
-                    {formatRupees(liveItemPreviewPaise)}
-                  </Text>
+                  <View>
+                    <Text style={styles.previewLabel}>{t('trips.amount')}</Text>
+                    <Text style={styles.previewValue}>
+                      {formatRupees(liveItemPreviewPaise)}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={styles.previewLabel}>{t('trips.bhada')}</Text>
+                    <Text style={styles.previewValue}>
+                      {formatRupees(liveBhadaPreviewPaise)}
+                    </Text>
+                  </View>
                 </View>
               ) : null}
 
@@ -755,6 +775,55 @@ export default function TripDetailScreen() {
                 />
               </View>
             </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Bulk Set Bhada Modal */}
+      <Modal
+        visible={showBhadaModal}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setShowBhadaModal(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>{t('trips.setBhadaAll')}</Text>
+              <TouchableOpacity
+                onPress={() => setShowBhadaModal(false)}
+                style={styles.closeBtn}
+              >
+                <Ionicons name="close" size={24} color={Colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.rateHint}>{t('trips.bhadaHint')}</Text>
+            <Text style={styles.label}>{t('trips.bhadaPerCrate')}</Text>
+            <TextInput
+              style={styles.input}
+              value={bulkBhadaText}
+              onChangeText={setBulkBhadaText}
+              keyboardType="decimal-pad"
+              placeholder="e.g. 20"
+              placeholderTextColor={Colors.textDisabled}
+            />
+            <View style={styles.modalActions}>
+              <PrimaryButton
+                label={t('common.cancel')}
+                variant="outline"
+                onPress={() => setShowBhadaModal(false)}
+                style={{ flex: 1 }}
+              />
+              <PrimaryButton
+                label={t('common.save')}
+                icon="checkmark-outline"
+                onPress={handleApplyBulkBhada}
+                style={{ flex: 1 }}
+              />
+            </View>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -897,6 +966,17 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
     color: Colors.primary,
+  },
+  bhadaPill: {
+    backgroundColor: Colors.warningSurface,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.sm,
+  },
+  bhadaPillText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.warning,
   },
   itemRight: { alignItems: 'flex-end', marginLeft: Spacing.sm },
   itemAmount: {

@@ -27,7 +27,7 @@ describe('tripCalculations', () => {
   });
 
   describe('summarizeTripItems', () => {
-    it('aggregates crates and amounts by vegetable and by farmer', () => {
+    it('aggregates crates, amounts, and bhada by vegetable and by farmer', () => {
       const summary = summarizeTripItems([
         {
           farmerId: 'f1',
@@ -37,6 +37,7 @@ describe('tripCalculations', () => {
           vegetableName: 'Tomato',
           crates: 20,
           amountPaise: 800_000,
+          bhadaPaise: 40_000, // 20 * ₹20
         },
         {
           farmerId: 'f2',
@@ -46,6 +47,7 @@ describe('tripCalculations', () => {
           vegetableName: 'Tomato',
           crates: 10,
           amountPaise: 400_000,
+          bhadaPaise: 20_000, // 10 * ₹20
         },
         {
           farmerId: 'f1',
@@ -55,11 +57,13 @@ describe('tripCalculations', () => {
           vegetableName: 'Onion',
           crates: 15,
           amountPaise: 450_000,
+          bhadaPaise: 30_000, // 15 * ₹20
         },
       ]);
 
       expect(summary.totalCrates).toBe(45);
       expect(summary.totalAmountPaise).toBe(1_650_000);
+      expect(summary.totalBhadaPaise).toBe(90_000);
 
       expect(summary.byVegetable).toHaveLength(2);
       expect(summary.byVegetable[0]).toEqual({
@@ -67,12 +71,14 @@ describe('tripCalculations', () => {
         vegetableName: 'Tomato',
         totalCrates: 30,
         totalAmountPaise: 1_200_000,
+        totalBhadaPaise: 60_000,
       });
       expect(summary.byVegetable[1]).toEqual({
         vegetableId: 'v2',
         vegetableName: 'Onion',
         totalCrates: 15,
         totalAmountPaise: 450_000,
+        totalBhadaPaise: 30_000,
       });
 
       expect(summary.byFarmer).toHaveLength(2);
@@ -82,6 +88,7 @@ describe('tripCalculations', () => {
         farmerVillage: 'Pimpalgaon',
         totalCrates: 35,
         totalAmountPaise: 1_250_000,
+        totalBhadaPaise: 70_000,
       });
     });
 
@@ -89,6 +96,7 @@ describe('tripCalculations', () => {
       const summary = summarizeTripItems([]);
       expect(summary.totalCrates).toBe(0);
       expect(summary.totalAmountPaise).toBe(0);
+      expect(summary.totalBhadaPaise).toBe(0);
       expect(summary.byVegetable).toEqual([]);
       expect(summary.byFarmer).toEqual([]);
     });

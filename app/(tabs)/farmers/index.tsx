@@ -36,16 +36,8 @@ import { TripFormModal, type TripFormValues } from '@/features/trips/TripFormMod
 import { GiveAdvanceModal } from '@/features/money/GiveAdvanceModal';
 import { DistributeSaplingModal } from '@/features/plants/DistributeSaplingModal';
 import { getBusinessProfile } from '@/features/settings/settingsRepo';
-import type { TripStatus } from '@/features/trips/tripCalculations';
 
 type BalanceFilter = 'all' | 'payable' | 'advanceDue';
-
-const STATUS_BADGE: Record<TripStatus, { bg: string; text: string }> = {
-  draft: { bg: '#F1F5F9', text: '#475569' },
-  loaded: { bg: Colors.primarySurface, text: Colors.primary },
-  sold: { bg: Colors.warningSurface, text: Colors.warning },
-  settled: { bg: Colors.successSurface, text: Colors.success },
-};
 
 export default function FarmersHomeScreen() {
   const { t } = useTranslation();
@@ -293,38 +285,30 @@ export default function FarmersHomeScreen() {
           </TouchableOpacity>
         ) : (
           <View style={styles.recentList}>
-            {recentTrips.map((trip) => {
-              const badge = STATUS_BADGE[trip.status];
-              return (
-                <TouchableOpacity
-                  key={trip.id}
-                  style={styles.recentTripCard}
-                  activeOpacity={0.75}
-                  onPress={() =>
-                    router.push({ pathname: '/trips/[id]', params: { id: trip.id } })
-                  }
-                >
-                  <View style={styles.recentIcon}>
-                    <Ionicons name="car" size={20} color={Colors.primary} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.recentDest} numberOfLines={1}>
-                      {trip.destination || trip.vehicleNo || t('trips.title')}
-                    </Text>
-                    <Text style={styles.recentMeta}>
-                      {formatDate(trip.tripDate)} · {trip.totalCrates} {t('trips.crates')}
-                      {trip.vehicleNo ? ` · ${trip.vehicleNo}` : ''}
-                    </Text>
-                  </View>
-                  <View style={[styles.statusPill, { backgroundColor: badge.bg }]}>
-                    <Text style={[styles.statusText, { color: badge.text }]}>
-                      {t(`trips.status.${trip.status}`)}
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={Colors.textDisabled} />
-                </TouchableOpacity>
-              );
-            })}
+            {recentTrips.map((trip) => (
+              <TouchableOpacity
+                key={trip.id}
+                style={styles.recentTripCard}
+                activeOpacity={0.75}
+                onPress={() =>
+                  router.push({ pathname: '/trips/[id]', params: { id: trip.id } })
+                }
+              >
+                <View style={styles.recentIcon}>
+                  <Ionicons name="car" size={20} color={Colors.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.recentDest} numberOfLines={1}>
+                    {trip.destination || trip.vehicleNo || t('trips.title')}
+                  </Text>
+                  <Text style={styles.recentMeta}>
+                    {formatDate(trip.tripDate)} · {trip.totalCrates} {t('trips.crates')}
+                    {trip.vehicleNo ? ` · ${trip.vehicleNo}` : ''}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={Colors.textDisabled} />
+              </TouchableOpacity>
+            ))}
           </View>
         )}
 

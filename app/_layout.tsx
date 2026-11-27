@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, AppState, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useSegments } from 'expo-router';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import i18n from '@/i18n';
@@ -14,6 +14,7 @@ import { Colors } from '@/theme';
 
 export default function RootLayout() {
   const router = useRouter();
+  const segments = useSegments();
   const { initialize, lock, isLocked, lockEnabled, isPinSet, isCheckingLock } = useAppLockStore();
 
   useEffect(() => {
@@ -40,12 +41,16 @@ export default function RootLayout() {
     boot();
   }, [initialize]);
 
-  // Redirect to lock screen when appropriate
+  // Redirect between lock screen and main tabs based on lock state
   useEffect(() => {
-    if (!isCheckingLock && isLocked && lockEnabled && isPinSet) {
+    if (isCheckingLock) return;
+    const onLockScreen = segments[0] === 'lock';
+    if (isLocked && lockEnabled && isPinSet && !onLockScreen) {
       router.replace('/lock');
+    } else if (!isLocked && onLockScreen) {
+      router.replace('/(tabs)/farmers');
     }
-  }, [isCheckingLock, isLocked, lockEnabled, isPinSet, router]);
+  }, [isCheckingLock, isLocked, lockEnabled, isPinSet, segments, router]);
 
   if (isCheckingLock) {
     return (

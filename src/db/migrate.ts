@@ -194,5 +194,12 @@ function getMigrations(): Migration[] {
         `,
       ],
     },
+    {
+      version: 2,
+      sql: [
+        `ALTER TABLE trip_items ADD COLUMN bhada_per_crate_paise INTEGER NOT NULL DEFAULT 0`,
+        `ALTER TABLE trip_items ADD COLUMN bhada_paise INTEGER NOT NULL DEFAULT 0`,
+      ],
+    },
   ];
 }

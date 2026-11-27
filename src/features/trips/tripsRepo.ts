@@ -19,6 +19,7 @@ export interface TripListItem {
   status: TripStatus;
   totalCrates: number;
   totalAmountPaise: number;
+  totalBhadaPaise: number;
   itemCount: number;
 }
 
@@ -35,6 +36,8 @@ export interface TripItemView {
   crates: number;
   ratePerCratePaise: number;
   amountPaise: number;
+  bhadaPerCratePaise: number;
+  bhadaPaise: number;
 }
 
 export interface TripDetail {
@@ -89,7 +92,7 @@ export function listTrips(statusFilter?: TripStatus | 'all'): TripListItem[] {
   const allItems = db.select().from(tripItems).all();
   const aggByTrip = new Map<
     string,
-    { totalCrates: number; totalAmountPaise: number; itemCount: number }
+    { totalCrates: number; totalAmountPaise: number; totalBhadaPaise: number; itemCount: number }
   >();
 
   for (const item of allItems) {
@@ -97,11 +100,13 @@ export function listTrips(statusFilter?: TripStatus | 'all'): TripListItem[] {
     if (prev) {
       prev.totalCrates += item.crates;
       prev.totalAmountPaise += item.amountPaise;
+      prev.totalBhadaPaise += item.bhadaPaise;
       prev.itemCount += 1;
     } else {
       aggByTrip.set(item.tripId, {
         totalCrates: item.crates,
         totalAmountPaise: item.amountPaise,
+        totalBhadaPaise: item.bhadaPaise,
         itemCount: 1,
       });
     }
@@ -118,6 +123,7 @@ export function listTrips(statusFilter?: TripStatus | 'all'): TripListItem[] {
       status: (row.status as TripStatus) ?? 'draft',
       totalCrates: agg?.totalCrates ?? 0,
       totalAmountPaise: agg?.totalAmountPaise ?? 0,
+      totalBhadaPaise: agg?.totalBhadaPaise ?? 0,
       itemCount: agg?.itemCount ?? 0,
     };
   });
@@ -146,6 +152,8 @@ export function getTripDetail(tripId: string, lang: string): TripDetail | null {
       crates: tripItems.crates,
       ratePerCratePaise: tripItems.ratePerCratePaise,
       amountPaise: tripItems.amountPaise,
+      bhadaPerCratePaise: tripItems.bhadaPerCratePaise,
+      bhadaPaise: tripItems.bhadaPaise,
     })
     .from(tripItems)
     .innerJoin(farmers, eq(tripItems.farmerId, farmers.id))
@@ -169,6 +177,7 @@ export function getTripDetail(tripId: string, lang: string): TripDetail | null {
       ),
       crates: item.crates,
       amountPaise: item.amountPaise,
+      bhadaPaise: item.bhadaPaise,
     })),
   );
 
@@ -288,16 +297,18 @@ export interface TripItemInput {
   vegetableId: string;
   crates: number;
   ratePerCratePaise: number;
+  bhadaPerCratePaise: number;
 }
 
 export function addTripItem(input: TripItemInput): string {
   const id = generateId();
   const amountPaise = computeItemAmountPaise(input.crates, input.ratePerCratePaise);
+  const bhadaPaise = computeItemAmountPaise(input.crates, input.bhadaPerCratePaise);
 
   sqlite.withTransactionSync(() => {
     sqlite.runSync(
-      `INSERT INTO trip_items (id, trip_id, farmer_id, vegetable_id, crates, rate_per_crate_paise, amount_paise)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO trip_items (id, trip_id, farmer_id, vegetable_id, crates, rate_per_crate_paise, amount_paise, bhada_per_crate_paise, bhada_paise)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         input.tripId,
@@ -306,13 +317,15 @@ export function addTripItem(input: TripItemInput): string {
         Math.round(input.crates),
         Math.round(input.ratePerCratePaise),
         amountPaise,
+        Math.round(input.bhadaPerCratePaise),
+        bhadaPaise,
       ],
     );
     recordAuditSync({
       tableName: 'trip_items',
       recordId: id,
       action: 'insert',
-      newValue: { ...input, amountPaise },
+      newValue: { ...input, amountPaise, bhadaPaise },
     });
   });
 
@@ -327,11 +340,12 @@ export function updateTripItem(
   if (!existing) return;
 
   const amountPaise = computeItemAmountPaise(input.crates, input.ratePerCratePaise);
+  const bhadaPaise = computeItemAmountPaise(input.crates, input.bhadaPerCratePaise);
 
   sqlite.withTransactionSync(() => {
     sqlite.runSync(
       `UPDATE trip_items
-       SET farmer_id = ?, vegetable_id = ?, crates = ?, rate_per_crate_paise = ?, amount_paise = ?
+       SET farmer_id = ?, vegetable_id = ?, crates = ?, rate_per_crate_paise = ?, amount_paise = ?, bhada_per_crate_paise = ?, bhada_paise = ?
        WHERE id = ?`,
       [
         input.farmerId,
@@ -339,6 +353,8 @@ export function updateTripItem(
         Math.round(input.crates),
         Math.round(input.ratePerCratePaise),
         amountPaise,
+        Math.round(input.bhadaPerCratePaise),
+        bhadaPaise,
         itemId,
       ],
     );
@@ -347,8 +363,36 @@ export function updateTripItem(
       recordId: itemId,
       action: 'update',
       oldValue: existing,
-      newValue: { ...input, amountPaise },
+      newValue: { ...input, amountPaise, bhadaPaise },
     });
+  });
+}
+
+export function applyTripBhada(tripId: string, bhadaPerCratePaise: number): void {
+  const safeRate = Math.max(0, Math.round(bhadaPerCratePaise));
+  const items = db.select().from(tripItems).where(eq(tripItems.tripId, tripId)).all();
+
+  sqlite.withTransactionSync(() => {
+    for (const item of items) {
+      const bhadaPaise = computeItemAmountPaise(item.crates, safeRate);
+      sqlite.runSync(
+        `UPDATE trip_items SET bhada_per_crate_paise = ?, bhada_paise = ? WHERE id = ?`,
+        [safeRate, bhadaPaise, item.id],
+      );
+      recordAuditSync({
+        tableName: 'trip_items',
+        recordId: item.id,
+        action: 'update',
+        oldValue: {
+          bhadaPerCratePaise: item.bhadaPerCratePaise,
+          bhadaPaise: item.bhadaPaise,
+        },
+        newValue: {
+          bhadaPerCratePaise: safeRate,
+          bhadaPaise,
+        },
+      });
+    }
   });
 }
 

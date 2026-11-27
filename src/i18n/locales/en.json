@@ -137,7 +137,12 @@
     "tripDetails": "Trip Details",
     "invalidCrates": "Enter valid crates (> 0)",
     "selectBothRequired": "Please select both farmer and vegetable",
-    "enterValidDetails": "Please enter destination or vehicle number"
+    "enterValidDetails": "Please enter destination or vehicle number",
+    "bhada": "Bhada",
+    "bhadaPerCrate": "Bhada per Crate (₹, optional)",
+    "totalBhada": "Total Bhada",
+    "setBhadaAll": "Set Bhada",
+    "bhadaHint": "Enter bhada (charge) per crate to apply to all items in this trip."
   },
   "money": {
     "title": "Money",

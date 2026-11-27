@@ -94,6 +94,10 @@ export const tripItems = sqliteTable(
     ratePerCratePaise: integer('rate_per_crate_paise').notNull().default(0),
     /** Computed after sale: crates × rate */
     amountPaise: integer('amount_paise').notNull().default(0),
+    /** Transport charge (bhada) per crate in paise */
+    bhadaPerCratePaise: integer('bhada_per_crate_paise').notNull().default(0),
+    /** Computed bhada: crates × bhadaPerCratePaise */
+    bhadaPaise: integer('bhada_paise').notNull().default(0),
   },
   (t) => [
     index('idx_trip_items_trip_id').on(t.tripId),
