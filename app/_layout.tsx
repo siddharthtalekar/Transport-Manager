@@ -4,11 +4,11 @@ import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
-// i18n must be imported before any component that uses translations
-import '@/i18n';
+import i18n from '@/i18n';
 
 import { runMigrations } from '@/db/migrate';
 import { useAppLockStore } from '@/features/settings/appLockStore';
+import { getLanguagePreference } from '@/features/settings/settingsRepo';
 import { Colors } from '@/theme';
 
 export default function RootLayout() {
@@ -19,7 +19,12 @@ export default function RootLayout() {
     async function boot() {
       // 1. Run DB migrations (idempotent, safe to call every startup)
       await runMigrations();
-      // 2. Load lock config from SecureStore
+      // 2. Restore saved language preference if any
+      const savedLang = getLanguagePreference();
+      if (savedLang && (savedLang === 'en' || savedLang === 'mr' || savedLang === 'hi')) {
+        await i18n.changeLanguage(savedLang);
+      }
+      // 3. Load lock config from SecureStore
       await initialize();
     }
     boot();
@@ -45,6 +50,24 @@ export default function RootLayout() {
       <StatusBar style="auto" />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="farmers/[id]"
+          options={{
+            headerShown: true,
+            headerStyle: { backgroundColor: Colors.surface },
+            headerTintColor: Colors.primary,
+            headerTitleStyle: { color: Colors.text },
+          }}
+        />
+        <Stack.Screen
+          name="trips/[id]"
+          options={{
+            headerShown: true,
+            headerStyle: { backgroundColor: Colors.surface },
+            headerTintColor: Colors.primary,
+            headerTitleStyle: { color: Colors.text },
+          }}
+        />
         <Stack.Screen name="lock" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
       </Stack>
     </>

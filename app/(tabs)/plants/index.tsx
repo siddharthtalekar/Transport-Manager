@@ -1,79 +1,179 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, Alert } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Alert,
+} from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BorderRadius, Colors, Spacing, Typography } from '@/theme';
-import { formatRupees } from '@/utils/formatters';
+import { BorderRadius, Colors, Spacing, TouchTarget, Typography } from '@/theme';
+import { formatDate, formatRupees } from '@/utils/formatters';
 import { EmptyStateCard, PrimaryButton } from '@/components';
-
-const DEFAULT_SAPLINGS = [
-  { id: 'sap-001', name: 'Tomato Sapling', pricePaise: 300 },
-  { id: 'sap-002', name: 'Cabbage Sapling', pricePaise: 200 },
-  { id: 'sap-003', name: 'Cauliflower Sapling', pricePaise: 250 },
-  { id: 'sap-004', name: 'Brinjal Sapling', pricePaise: 200 },
-];
+import {
+  listSaplingDistributions,
+  listSaplingTypes,
+  softDeleteSaplingDistribution,
+  type SaplingDistributionView,
+  type SaplingTypeItem,
+} from '@/features/plants/plantsRepo';
+import { DistributeSaplingModal } from '@/features/plants/DistributeSaplingModal';
 
 export default function PlantsScreen() {
   const { t } = useTranslation();
+  const [types, setTypes] = useState<SaplingTypeItem[]>([]);
+  const [distributions, setDistributions] = useState<SaplingDistributionView[]>([]);
+  const [typeFilter, setTypeFilter] = useState<string>('all');
+  const [showDistModal, setShowDistModal] = useState(false);
 
-  const handleDistribute = () => {
-    Alert.alert(t('plants.distribute'), 'Sapling distribution will be enabled in Phase 4.');
+  const loadData = useCallback(() => {
+    setTypes(listSaplingTypes());
+    setDistributions(
+      listSaplingDistributions({
+        saplingTypeId: typeFilter === 'all' ? undefined : typeFilter,
+      }),
+    );
+  }, [typeFilter]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData]),
+  );
+
+  const handleDelete = (item: SaplingDistributionView) => {
+    Alert.alert(t('common.delete'), `${item.farmerName} — ${item.saplingTypeName}`, [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('common.delete'),
+        style: 'destructive',
+        onPress: () => {
+          softDeleteSaplingDistribution(item.id);
+          loadData();
+        },
+      },
+    ]);
   };
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
-    >
-      <PrimaryButton
-        label={t('plants.distribute')}
-        icon="leaf-outline"
-        onPress={handleDistribute}
-        style={styles.cta}
-      />
+    <View style={styles.root}>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        <PrimaryButton
+          label={t('plants.distribute')}
+          icon="leaf-outline"
+          onPress={() => setShowDistModal(true)}
+          style={styles.cta}
+        />
 
-      <Text style={styles.sectionTitle}>{t('plants.saplingType')}</Text>
-      <View style={styles.card}>
-        {DEFAULT_SAPLINGS.map((item, idx) => (
-          <View
-            key={item.id}
-            style={[styles.row, idx === DEFAULT_SAPLINGS.length - 1 && styles.rowLast]}
-          >
-            <View style={styles.rowLeft}>
-              <View style={styles.leafBadge}>
-                <Ionicons name="leaf" size={18} color={Colors.primary} />
+        <Text style={styles.sectionTitle}>{t('plants.saplingType')}</Text>
+        <View style={styles.card}>
+          {types.map((item, idx) => (
+            <View
+              key={item.id}
+              style={[styles.row, idx === types.length - 1 && styles.rowLast]}
+            >
+              <View style={styles.rowLeft}>
+                <View style={styles.leafBadge}>
+                  <Ionicons name="leaf" size={18} color={Colors.primary} />
+                </View>
+                <Text style={styles.rowTitle}>{item.name}</Text>
               </View>
-              <Text style={styles.rowTitle}>{item.name}</Text>
+              <Text style={styles.pricePill}>{formatRupees(item.defaultPricePaise)}</Text>
             </View>
-            <Text style={styles.pricePill}>{formatRupees(item.pricePaise)}</Text>
-          </View>
-        ))}
-      </View>
+          ))}
+        </View>
 
-      <Text style={styles.sectionTitle}>{t('plants.history')}</Text>
-      <EmptyStateCard
-        icon="leaf-outline"
-        title={t('plants.noDistributions')}
-        actionLabel={t('plants.distribute')}
-        onAction={handleDistribute}
+        <Text style={styles.sectionTitle}>{t('plants.history')}</Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterRow}
+        >
+          <TouchableOpacity
+            style={[styles.chip, typeFilter === 'all' && styles.chipActive]}
+            onPress={() => setTypeFilter('all')}
+          >
+            <Text style={[styles.chipText, typeFilter === 'all' && styles.chipTextActive]}>
+              {t('common.all')}
+            </Text>
+          </TouchableOpacity>
+          {types.map((st) => {
+            const active = typeFilter === st.id;
+            return (
+              <TouchableOpacity
+                key={st.id}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => setTypeFilter(st.id)}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>{st.name}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        {distributions.length === 0 ? (
+          <EmptyStateCard
+            icon="leaf-outline"
+            title={t('plants.noDistributions')}
+            actionLabel={t('plants.distribute')}
+            onAction={() => setShowDistModal(true)}
+          />
+        ) : (
+          <View style={styles.card}>
+            {distributions.map((dist, idx) => (
+              <View
+                key={dist.id}
+                style={[styles.distRow, idx === distributions.length - 1 && styles.rowLast]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.distFarmer}>
+                    {dist.farmerName}
+                    {dist.farmerVillage ? ` (${dist.farmerVillage})` : ''}
+                  </Text>
+                  <Text style={styles.distSub}>
+                    {dist.saplingTypeName} × {dist.quantity} @{' '}
+                    {formatRupees(dist.pricePerUnitPaise)} · {formatDate(dist.distDate)}
+                  </Text>
+                  {dist.paidInCash ? (
+                    <Text style={styles.cashTag}>{t('money.modes.cash')}</Text>
+                  ) : null}
+                </View>
+                <View style={styles.distRight}>
+                  <Text style={styles.distAmount}>{formatRupees(dist.totalPaise)}</Text>
+                  <TouchableOpacity
+                    onPress={() => handleDelete(dist)}
+                    style={{ padding: 4, marginTop: 4 }}
+                  >
+                    <Ionicons name="trash-outline" size={18} color={Colors.danger} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+      </ScrollView>
+
+      <DistributeSaplingModal
+        visible={showDistModal}
+        onClose={() => setShowDistModal(false)}
+        onSaved={loadData}
       />
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  content: {
-    padding: Spacing.md,
-    paddingBottom: Spacing.xxl,
-  },
-  cta: {
-    marginBottom: Spacing.lg,
-  },
+  root: { flex: 1, backgroundColor: Colors.background },
+  container: { flex: 1 },
+  content: { padding: Spacing.md, paddingBottom: Spacing.xxl },
+  cta: { marginBottom: Spacing.lg },
   sectionTitle: {
     fontSize: Typography.sizes.lg,
     fontWeight: Typography.weights.bold,
@@ -97,14 +197,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: Colors.border,
   },
-  rowLast: {
-    borderBottomWidth: 0,
-  },
-  rowLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
+  rowLast: { borderBottomWidth: 0 },
+  rowLeft: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   leafBadge: {
     width: 34,
     height: 34,
@@ -126,5 +220,54 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.sm,
     paddingVertical: 4,
     borderRadius: BorderRadius.sm,
+  },
+  filterRow: { gap: Spacing.xs, paddingBottom: Spacing.md },
+  chip: {
+    minHeight: TouchTarget - 8,
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.full,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  chipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  chipText: { fontSize: Typography.sizes.sm, color: Colors.textSecondary },
+  chipTextActive: { color: Colors.textInverse, fontWeight: Typography.weights.semibold },
+  distRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: Spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+  },
+  distFarmer: {
+    fontSize: Typography.sizes.md,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.text,
+  },
+  distSub: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  cashTag: {
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.success,
+    backgroundColor: Colors.successSurface,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.sm,
+  },
+  distRight: { alignItems: 'flex-end' },
+  distAmount: {
+    fontSize: Typography.sizes.md,
+    fontWeight: Typography.weights.bold,
+    color: Colors.primary,
   },
 });

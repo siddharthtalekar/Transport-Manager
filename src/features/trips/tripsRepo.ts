@@ -1,0 +1,471 @@
+import { and, desc, eq } from 'drizzle-orm';
+import { db, sqlite } from '@/db/client';
+import { farmers, tripItems, trips, vegetables } from '@/db/schema';
+import { recordAuditSync } from '@/db/audit';
+import { generateId } from '@/utils/uuid';
+import {
+  computeItemAmountPaise,
+  summarizeTripItems,
+  type TripStatus,
+  type TripSummary,
+} from './tripCalculations';
+
+export interface TripListItem {
+  id: string;
+  tripDate: string;
+  vehicleNo: string;
+  driver: string;
+  destination: string;
+  status: TripStatus;
+  totalCrates: number;
+  totalAmountPaise: number;
+  itemCount: number;
+}
+
+export interface TripItemView {
+  id: string;
+  tripId: string;
+  farmerId: string;
+  farmerName: string;
+  farmerVillage: string;
+  vegetableId: string;
+  vegetableNameEn: string;
+  vegetableNameMr: string;
+  vegetableNameHi: string;
+  crates: number;
+  ratePerCratePaise: number;
+  amountPaise: number;
+}
+
+export interface TripDetail {
+  id: string;
+  tripDate: string;
+  vehicleNo: string;
+  driver: string;
+  destination: string;
+  status: TripStatus;
+  createdAt: string;
+  items: TripItemView[];
+  summary: TripSummary;
+}
+
+export interface FarmerOption {
+  id: string;
+  name: string;
+  village: string;
+  phone: string;
+}
+
+export interface VegetableOption {
+  id: string;
+  nameEn: string;
+  nameMr: string;
+  nameHi: string;
+  unit: string;
+}
+
+export function getLocalizedVegetableName(
+  veg: { nameEn: string; nameMr: string; nameHi: string },
+  lang: string,
+): string {
+  if (lang === 'mr' && veg.nameMr.trim().length > 0) return veg.nameMr;
+  if (lang === 'hi' && veg.nameHi.trim().length > 0) return veg.nameHi;
+  return veg.nameEn;
+}
+
+export function listTrips(statusFilter?: TripStatus | 'all'): TripListItem[] {
+  const whereClause =
+    statusFilter && statusFilter !== 'all'
+      ? and(eq(trips.isDeleted, false), eq(trips.status, statusFilter))
+      : eq(trips.isDeleted, false);
+
+  const tripRows = db
+    .select()
+    .from(trips)
+    .where(whereClause)
+    .orderBy(desc(trips.tripDate), desc(trips.createdAt))
+    .all();
+
+  const allItems = db.select().from(tripItems).all();
+  const aggByTrip = new Map<
+    string,
+    { totalCrates: number; totalAmountPaise: number; itemCount: number }
+  >();
+
+  for (const item of allItems) {
+    const prev = aggByTrip.get(item.tripId);
+    if (prev) {
+      prev.totalCrates += item.crates;
+      prev.totalAmountPaise += item.amountPaise;
+      prev.itemCount += 1;
+    } else {
+      aggByTrip.set(item.tripId, {
+        totalCrates: item.crates,
+        totalAmountPaise: item.amountPaise,
+        itemCount: 1,
+      });
+    }
+  }
+
+  return tripRows.map((row) => {
+    const agg = aggByTrip.get(row.id);
+    return {
+      id: row.id,
+      tripDate: row.tripDate,
+      vehicleNo: row.vehicleNo,
+      driver: row.driver,
+      destination: row.destination,
+      status: (row.status as TripStatus) ?? 'draft',
+      totalCrates: agg?.totalCrates ?? 0,
+      totalAmountPaise: agg?.totalAmountPaise ?? 0,
+      itemCount: agg?.itemCount ?? 0,
+    };
+  });
+}
+
+export function getTripDetail(tripId: string, lang: string): TripDetail | null {
+  const trip = db
+    .select()
+    .from(trips)
+    .where(and(eq(trips.id, tripId), eq(trips.isDeleted, false)))
+    .get();
+
+  if (!trip) return null;
+
+  const joined = db
+    .select({
+      id: tripItems.id,
+      tripId: tripItems.tripId,
+      farmerId: tripItems.farmerId,
+      farmerName: farmers.name,
+      farmerVillage: farmers.village,
+      vegetableId: tripItems.vegetableId,
+      vegetableNameEn: vegetables.nameEn,
+      vegetableNameMr: vegetables.nameMr,
+      vegetableNameHi: vegetables.nameHi,
+      crates: tripItems.crates,
+      ratePerCratePaise: tripItems.ratePerCratePaise,
+      amountPaise: tripItems.amountPaise,
+    })
+    .from(tripItems)
+    .innerJoin(farmers, eq(tripItems.farmerId, farmers.id))
+    .innerJoin(vegetables, eq(tripItems.vegetableId, vegetables.id))
+    .where(eq(tripItems.tripId, tripId))
+    .all();
+
+  const summary = summarizeTripItems(
+    joined.map((item) => ({
+      farmerId: item.farmerId,
+      farmerName: item.farmerName,
+      farmerVillage: item.farmerVillage,
+      vegetableId: item.vegetableId,
+      vegetableName: getLocalizedVegetableName(
+        {
+          nameEn: item.vegetableNameEn,
+          nameMr: item.vegetableNameMr,
+          nameHi: item.vegetableNameHi,
+        },
+        lang,
+      ),
+      crates: item.crates,
+      amountPaise: item.amountPaise,
+    })),
+  );
+
+  return {
+    id: trip.id,
+    tripDate: trip.tripDate,
+    vehicleNo: trip.vehicleNo,
+    driver: trip.driver,
+    destination: trip.destination,
+    status: (trip.status as TripStatus) ?? 'draft',
+    createdAt: trip.createdAt,
+    items: joined,
+    summary,
+  };
+}
+
+export interface CreateTripInput {
+  tripDate: string;
+  vehicleNo: string;
+  driver: string;
+  destination: string;
+}
+
+export function createTrip(input: CreateTripInput): string {
+  const id = generateId();
+  const nowIso = new Date().toISOString();
+
+  sqlite.withTransactionSync(() => {
+    sqlite.runSync(
+      `INSERT INTO trips (id, trip_date, vehicle_no, driver, destination, status, is_deleted, created_at)
+       VALUES (?, ?, ?, ?, ?, 'draft', 0, ?)`,
+      [
+        id,
+        input.tripDate.trim(),
+        input.vehicleNo.trim().toUpperCase(),
+        input.driver.trim(),
+        input.destination.trim(),
+        nowIso,
+      ],
+    );
+    recordAuditSync({
+      tableName: 'trips',
+      recordId: id,
+      action: 'insert',
+      newValue: { ...input, status: 'draft' },
+    });
+  });
+
+  return id;
+}
+
+export function updateTrip(tripId: string, input: CreateTripInput): void {
+  const existing = db.select().from(trips).where(eq(trips.id, tripId)).get();
+  if (!existing) return;
+
+  sqlite.withTransactionSync(() => {
+    sqlite.runSync(
+      `UPDATE trips SET trip_date = ?, vehicle_no = ?, driver = ?, destination = ? WHERE id = ?`,
+      [
+        input.tripDate.trim(),
+        input.vehicleNo.trim().toUpperCase(),
+        input.driver.trim(),
+        input.destination.trim(),
+        tripId,
+      ],
+    );
+    recordAuditSync({
+      tableName: 'trips',
+      recordId: tripId,
+      action: 'update',
+      oldValue: {
+        tripDate: existing.tripDate,
+        vehicleNo: existing.vehicleNo,
+        driver: existing.driver,
+        destination: existing.destination,
+      },
+      newValue: input,
+    });
+  });
+}
+
+export function updateTripStatus(tripId: string, newStatus: TripStatus): void {
+  const existing = db.select().from(trips).where(eq(trips.id, tripId)).get();
+  if (!existing) return;
+
+  sqlite.withTransactionSync(() => {
+    sqlite.runSync(`UPDATE trips SET status = ? WHERE id = ?`, [newStatus, tripId]);
+    recordAuditSync({
+      tableName: 'trips',
+      recordId: tripId,
+      action: 'update',
+      oldValue: { status: existing.status },
+      newValue: { status: newStatus },
+    });
+  });
+}
+
+export function softDeleteTrip(tripId: string): void {
+  const existing = db.select().from(trips).where(eq(trips.id, tripId)).get();
+  if (!existing) return;
+
+  sqlite.withTransactionSync(() => {
+    sqlite.runSync(`UPDATE trips SET is_deleted = 1 WHERE id = ?`, [tripId]);
+    recordAuditSync({
+      tableName: 'trips',
+      recordId: tripId,
+      action: 'delete',
+      oldValue: { isDeleted: false },
+      newValue: { isDeleted: true },
+    });
+  });
+}
+
+export interface TripItemInput {
+  tripId: string;
+  farmerId: string;
+  vegetableId: string;
+  crates: number;
+  ratePerCratePaise: number;
+}
+
+export function addTripItem(input: TripItemInput): string {
+  const id = generateId();
+  const amountPaise = computeItemAmountPaise(input.crates, input.ratePerCratePaise);
+
+  sqlite.withTransactionSync(() => {
+    sqlite.runSync(
+      `INSERT INTO trip_items (id, trip_id, farmer_id, vegetable_id, crates, rate_per_crate_paise, amount_paise)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        input.tripId,
+        input.farmerId,
+        input.vegetableId,
+        Math.round(input.crates),
+        Math.round(input.ratePerCratePaise),
+        amountPaise,
+      ],
+    );
+    recordAuditSync({
+      tableName: 'trip_items',
+      recordId: id,
+      action: 'insert',
+      newValue: { ...input, amountPaise },
+    });
+  });
+
+  return id;
+}
+
+export function updateTripItem(
+  itemId: string,
+  input: Omit<TripItemInput, 'tripId'>,
+): void {
+  const existing = db.select().from(tripItems).where(eq(tripItems.id, itemId)).get();
+  if (!existing) return;
+
+  const amountPaise = computeItemAmountPaise(input.crates, input.ratePerCratePaise);
+
+  sqlite.withTransactionSync(() => {
+    sqlite.runSync(
+      `UPDATE trip_items
+       SET farmer_id = ?, vegetable_id = ?, crates = ?, rate_per_crate_paise = ?, amount_paise = ?
+       WHERE id = ?`,
+      [
+        input.farmerId,
+        input.vegetableId,
+        Math.round(input.crates),
+        Math.round(input.ratePerCratePaise),
+        amountPaise,
+        itemId,
+      ],
+    );
+    recordAuditSync({
+      tableName: 'trip_items',
+      recordId: itemId,
+      action: 'update',
+      oldValue: existing,
+      newValue: { ...input, amountPaise },
+    });
+  });
+}
+
+export function deleteTripItem(itemId: string): void {
+  const existing = db.select().from(tripItems).where(eq(tripItems.id, itemId)).get();
+  if (!existing) return;
+
+  sqlite.withTransactionSync(() => {
+    sqlite.runSync(`DELETE FROM trip_items WHERE id = ?`, [itemId]);
+    recordAuditSync({
+      tableName: 'trip_items',
+      recordId: itemId,
+      action: 'delete',
+      oldValue: existing,
+    });
+  });
+}
+
+export function applyMarketRates(
+  tripId: string,
+  ratesByVegetablePaise: Record<string, number>,
+  markSold: boolean,
+): void {
+  const existingTrip = db.select().from(trips).where(eq(trips.id, tripId)).get();
+  if (!existingTrip) return;
+
+  const items = db.select().from(tripItems).where(eq(tripItems.tripId, tripId)).all();
+
+  sqlite.withTransactionSync(() => {
+    for (const item of items) {
+      const rate = ratesByVegetablePaise[item.vegetableId];
+      if (rate === undefined) continue;
+      const safeRate = Math.max(0, Math.round(rate));
+      const amountPaise = computeItemAmountPaise(item.crates, safeRate);
+
+      sqlite.runSync(
+        `UPDATE trip_items SET rate_per_crate_paise = ?, amount_paise = ? WHERE id = ?`,
+        [safeRate, amountPaise, item.id],
+      );
+      recordAuditSync({
+        tableName: 'trip_items',
+        recordId: item.id,
+        action: 'update',
+        oldValue: {
+          ratePerCratePaise: item.ratePerCratePaise,
+          amountPaise: item.amountPaise,
+        },
+        newValue: {
+          ratePerCratePaise: safeRate,
+          amountPaise,
+        },
+      });
+    }
+
+    if (markSold && (existingTrip.status === 'draft' || existingTrip.status === 'loaded')) {
+      sqlite.runSync(`UPDATE trips SET status = 'sold' WHERE id = ?`, [tripId]);
+      recordAuditSync({
+        tableName: 'trips',
+        recordId: tripId,
+        action: 'update',
+        oldValue: { status: existingTrip.status },
+        newValue: { status: 'sold' },
+      });
+    }
+  });
+}
+
+export function listActiveFarmers(): FarmerOption[] {
+  return db
+    .select({
+      id: farmers.id,
+      name: farmers.name,
+      village: farmers.village,
+      phone: farmers.phone,
+    })
+    .from(farmers)
+    .where(eq(farmers.isDeleted, false))
+    .orderBy(farmers.name)
+    .all();
+}
+
+export function quickCreateFarmer(input: {
+  name: string;
+  village: string;
+  phone: string;
+}): string {
+  const id = generateId();
+  const nowIso = new Date().toISOString();
+
+  sqlite.withTransactionSync(() => {
+    sqlite.runSync(
+      `INSERT INTO farmers (id, name, phone, village, address, is_deleted, created_at, updated_at)
+       VALUES (?, ?, ?, ?, '', 0, ?, ?)`,
+      [id, input.name.trim(), input.phone.trim(), input.village.trim(), nowIso, nowIso],
+    );
+    recordAuditSync({
+      tableName: 'farmers',
+      recordId: id,
+      action: 'insert',
+      newValue: input,
+    });
+  });
+
+  return id;
+}
+
+export function listActiveVegetables(): VegetableOption[] {
+  return db
+    .select({
+      id: vegetables.id,
+      nameEn: vegetables.nameEn,
+      nameMr: vegetables.nameMr,
+      nameHi: vegetables.nameHi,
+      unit: vegetables.unit,
+    })
+    .from(vegetables)
+    .where(eq(vegetables.isActive, true))
+    .orderBy(vegetables.nameEn)
+    .all();
+}
