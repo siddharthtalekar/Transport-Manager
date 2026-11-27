@@ -10,9 +10,15 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BorderRadius, Colors, Spacing, TouchTarget, Typography } from '@/theme';
-import { formatRupees } from '@/utils/formatters';
-import { EmptyStateCard, PrimaryButton, SearchBar } from '@/components';
+import { BorderRadius, Colors, Spacing, Typography } from '@/theme';
+import { formatDate, formatRupees } from '@/utils/formatters';
+import {
+  EmptyStateCard,
+  PrimaryButton,
+  SearchBar,
+  SelectDropdown,
+  type DropdownOption,
+} from '@/components';
 import {
   createFarmer,
   listFarmersWithBalance,
@@ -21,27 +27,53 @@ import {
   type FarmerWithBalance,
 } from '@/features/farmers/farmersRepo';
 import { FarmerFormModal } from '@/features/farmers/FarmerFormModal';
-import { listTrips } from '@/features/trips/tripsRepo';
+import {
+  createTrip,
+  listTrips,
+  type TripListItem,
+} from '@/features/trips/tripsRepo';
+import { TripFormModal, type TripFormValues } from '@/features/trips/TripFormModal';
+import { GiveAdvanceModal } from '@/features/money/GiveAdvanceModal';
+import { DistributeSaplingModal } from '@/features/plants/DistributeSaplingModal';
+import { getBusinessProfile } from '@/features/settings/settingsRepo';
+import type { TripStatus } from '@/features/trips/tripCalculations';
 
 type BalanceFilter = 'all' | 'payable' | 'advanceDue';
+
+const STATUS_BADGE: Record<TripStatus, { bg: string; text: string }> = {
+  draft: { bg: '#F1F5F9', text: '#475569' },
+  loaded: { bg: Colors.primarySurface, text: Colors.primary },
+  sold: { bg: Colors.warningSurface, text: Colors.warning },
+  settled: { bg: Colors.successSurface, text: Colors.success },
+};
 
 export default function FarmersHomeScreen() {
   const { t } = useTranslation();
   const router = useRouter();
 
+  const [businessName, setBusinessName] = useState('');
   const [farmersList, setFarmersList] = useState<FarmerWithBalance[]>([]);
   const [villages, setVillages] = useState<string[]>([]);
+  const [recentTrips, setRecentTrips] = useState<TripListItem[]>([]);
   const [activeTripsCount, setActiveTripsCount] = useState(0);
+
   const [search, setSearch] = useState('');
   const [villageFilter, setVillageFilter] = useState<string>('all');
   const [balanceFilter, setBalanceFilter] = useState<BalanceFilter>('all');
-  const [showAddModal, setShowAddModal] = useState(false);
+
+  // Quick action modals directly accessible from Home
+  const [showAddFarmer, setShowAddFarmer] = useState(false);
+  const [showNewTrip, setShowNewTrip] = useState(false);
+  const [showAdvance, setShowAdvance] = useState(false);
+  const [showSapling, setShowSapling] = useState(false);
 
   const loadData = useCallback(() => {
+    setBusinessName(getBusinessProfile().name);
     setFarmersList(listFarmersWithBalance());
     setVillages(listUniqueVillages());
-    const trips = listTrips('all');
-    setActiveTripsCount(trips.filter((tr) => tr.status !== 'settled').length);
+    const allTrips = listTrips('all');
+    setActiveTripsCount(allTrips.filter((tr) => tr.status !== 'settled').length);
+    setRecentTrips(allTrips.slice(0, 3));
   }, []);
 
   useFocusEffect(
@@ -50,9 +82,32 @@ export default function FarmersHomeScreen() {
     }, [loadData]),
   );
 
-  const netPayableTotalPaise = useMemo(() => {
-    return farmersList.reduce((sum, f) => sum + Math.max(0, f.balance.netBalancePaise), 0);
+  const { totalPayablePaise, totalRecoveryPaise } = useMemo(() => {
+    let payable = 0;
+    let recovery = 0;
+    for (const f of farmersList) {
+      if (f.balance.netBalancePaise > 0) payable += f.balance.netBalancePaise;
+      else if (f.balance.netBalancePaise < 0) recovery += Math.abs(f.balance.netBalancePaise);
+    }
+    return { totalPayablePaise: payable, totalRecoveryPaise: recovery };
   }, [farmersList]);
+
+  const villageOptions: DropdownOption[] = useMemo(
+    () => [
+      { value: 'all', label: t('farmers.allVillages') },
+      ...villages.map((v) => ({ value: v, label: v })),
+    ],
+    [villages, t],
+  );
+
+  const balanceOptions: DropdownOption[] = useMemo(
+    () => [
+      { value: 'all', label: t('common.all') },
+      { value: 'payable', label: t('farmers.balanceDue') },
+      { value: 'advanceDue', label: t('farmers.advanceDue') },
+    ],
+    [t],
+  );
 
   const filteredFarmers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -79,9 +134,16 @@ export default function FarmersHomeScreen() {
 
   const handleCreateFarmer = (values: FarmerInput) => {
     const newId = createFarmer(values);
-    setShowAddModal(false);
+    setShowAddFarmer(false);
     loadData();
     router.push({ pathname: '/farmers/[id]', params: { id: newId } });
+  };
+
+  const handleCreateTrip = (values: TripFormValues) => {
+    const newId = createTrip(values);
+    setShowNewTrip(false);
+    loadData();
+    router.push({ pathname: '/trips/[id]', params: { id: newId } });
   };
 
   return (
@@ -94,31 +156,59 @@ export default function FarmersHomeScreen() {
         {/* Royal Blue Hero Overview Card */}
         <View style={styles.heroCard}>
           <View style={styles.heroHeader}>
-            <View>
-              <Text style={styles.heroTitle}>{t('home.greeting')}</Text>
-              <Text style={styles.heroSubtitle}>{t('home.subtitle')}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.heroTitle}>
+                {businessName || t('home.greeting')}
+              </Text>
+              <Text style={styles.heroSubtitle}>
+                {formatDate(new Date())} · {t('home.subtitle')}
+              </Text>
             </View>
-            <View style={styles.heroBadge}>
-              <Ionicons name="shield-checkmark-outline" size={22} color={Colors.textInverse} />
-            </View>
+            <TouchableOpacity
+              style={styles.heroBadge}
+              onPress={() => router.push('/(tabs)/settings')}
+              activeOpacity={0.75}
+            >
+              <Ionicons name="settings-outline" size={20} color={Colors.textInverse} />
+            </TouchableOpacity>
           </View>
 
-          <View style={styles.heroStatsRow}>
-            <View style={styles.heroStatBox}>
-              <Text style={styles.heroStatValue}>{farmersList.length}</Text>
-              <Text style={styles.heroStatLabel}>{t('home.totalFarmers')}</Text>
+          <View style={styles.heroGrid}>
+            <View style={styles.heroRow}>
+              <View style={styles.heroCell}>
+                <Text style={styles.heroVal} numberOfLines={1} adjustsFontSizeToFit>
+                  {farmersList.length}
+                </Text>
+                <Text style={styles.heroLbl} numberOfLines={1}>
+                  {t('home.totalFarmers')}
+                </Text>
+              </View>
+              <View style={styles.heroCell}>
+                <Text style={styles.heroVal} numberOfLines={1} adjustsFontSizeToFit>
+                  {activeTripsCount}
+                </Text>
+                <Text style={styles.heroLbl} numberOfLines={1}>
+                  {t('home.activeTrips')}
+                </Text>
+              </View>
             </View>
-            <View style={styles.heroDivider} />
-            <View style={styles.heroStatBox}>
-              <Text style={styles.heroStatValue}>{activeTripsCount}</Text>
-              <Text style={styles.heroStatLabel}>{t('home.activeTrips')}</Text>
-            </View>
-            <View style={styles.heroDivider} />
-            <View style={styles.heroStatBox}>
-              <Text style={styles.heroStatValue} numberOfLines={1} adjustsFontSizeToFit>
-                {formatRupees(netPayableTotalPaise)}
-              </Text>
-              <Text style={styles.heroStatLabel}>{t('home.pendingBalance')}</Text>
+            <View style={styles.heroRow}>
+              <View style={styles.heroCell}>
+                <Text style={styles.heroVal} numberOfLines={1} adjustsFontSizeToFit>
+                  {formatRupees(totalPayablePaise)}
+                </Text>
+                <Text style={styles.heroLbl} numberOfLines={1}>
+                  {t('money.totalPayable')}
+                </Text>
+              </View>
+              <View style={styles.heroCell}>
+                <Text style={styles.heroVal} numberOfLines={1} adjustsFontSizeToFit>
+                  {formatRupees(totalRecoveryPaise)}
+                </Text>
+                <Text style={styles.heroLbl} numberOfLines={1}>
+                  {t('money.pendingRecovery')}
+                </Text>
+              </View>
             </View>
           </View>
         </View>
@@ -126,66 +216,127 @@ export default function FarmersHomeScreen() {
         {/* Quick Actions */}
         <Text style={styles.sectionTitle}>{t('home.quickActions')}</Text>
         <View style={styles.actionsGrid}>
-          <TouchableOpacity
-            style={styles.actionTile}
-            onPress={() => setShowAddModal(true)}
-            activeOpacity={0.75}
-          >
-            <View style={styles.actionIconWrap}>
-              <Ionicons name="person-add-outline" size={22} color={Colors.primary} />
-            </View>
-            <Text style={styles.actionLabel} numberOfLines={2}>
-              {t('farmers.addFarmer')}
-            </Text>
-          </TouchableOpacity>
+          <View style={styles.actionsRow}>
+            <TouchableOpacity
+              style={styles.actionTile}
+              onPress={() => setShowAddFarmer(true)}
+              activeOpacity={0.75}
+            >
+              <View style={styles.actionIconWrap}>
+                <Ionicons name="person-add-outline" size={22} color={Colors.primary} />
+              </View>
+              <Text style={styles.actionLabel} numberOfLines={2}>
+                {t('farmers.addFarmer')}
+              </Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.actionTile}
-            onPress={() => router.push('/(tabs)/trips')}
-            activeOpacity={0.75}
-          >
-            <View style={styles.actionIconWrap}>
-              <Ionicons name="car-outline" size={22} color={Colors.primary} />
-            </View>
-            <Text style={styles.actionLabel} numberOfLines={2}>
-              {t('trips.addTrip')}
-            </Text>
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.actionTile}
+              onPress={() => setShowNewTrip(true)}
+              activeOpacity={0.75}
+            >
+              <View style={styles.actionIconWrap}>
+                <Ionicons name="car-outline" size={22} color={Colors.primary} />
+              </View>
+              <Text style={styles.actionLabel} numberOfLines={2}>
+                {t('trips.addTrip')}
+              </Text>
+            </TouchableOpacity>
+          </View>
 
-          <TouchableOpacity
-            style={styles.actionTile}
-            onPress={() => router.push('/(tabs)/money')}
-            activeOpacity={0.75}
-          >
-            <View style={styles.actionIconWrap}>
-              <Ionicons name="cash-outline" size={22} color={Colors.primary} />
-            </View>
-            <Text style={styles.actionLabel} numberOfLines={2}>
-              {t('money.giveAdvance')}
-            </Text>
-          </TouchableOpacity>
+          <View style={styles.actionsRow}>
+            <TouchableOpacity
+              style={styles.actionTile}
+              onPress={() => setShowAdvance(true)}
+              activeOpacity={0.75}
+            >
+              <View style={styles.actionIconWrap}>
+                <Ionicons name="cash-outline" size={22} color={Colors.primary} />
+              </View>
+              <Text style={styles.actionLabel} numberOfLines={2}>
+                {t('money.giveAdvance')}
+              </Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.actionTile}
-            onPress={() => router.push('/(tabs)/plants')}
-            activeOpacity={0.75}
-          >
-            <View style={styles.actionIconWrap}>
-              <Ionicons name="leaf-outline" size={22} color={Colors.primary} />
-            </View>
-            <Text style={styles.actionLabel} numberOfLines={2}>
-              {t('plants.distribute')}
-            </Text>
+            <TouchableOpacity
+              style={styles.actionTile}
+              onPress={() => setShowSapling(true)}
+              activeOpacity={0.75}
+            >
+              <View style={styles.actionIconWrap}>
+                <Ionicons name="leaf-outline" size={22} color={Colors.primary} />
+              </View>
+              <Text style={styles.actionLabel} numberOfLines={2}>
+                {t('plants.distribute')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Recent Trips */}
+        <View style={styles.sectionRow}>
+          <Text style={styles.sectionTitle}>{t('home.recentTrips')}</Text>
+          <TouchableOpacity onPress={() => router.push('/(tabs)/trips')}>
+            <Text style={styles.viewAllLink}>{t('home.viewAll')} ›</Text>
           </TouchableOpacity>
         </View>
 
+        {recentTrips.length === 0 ? (
+          <TouchableOpacity
+            style={styles.emptyTripBanner}
+            onPress={() => setShowNewTrip(true)}
+            activeOpacity={0.75}
+          >
+            <Ionicons name="car-outline" size={22} color={Colors.primary} />
+            <Text style={styles.emptyTripText}>{t('home.noRecentTrips')}</Text>
+            <Ionicons name="add-circle" size={22} color={Colors.primary} />
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.recentList}>
+            {recentTrips.map((trip) => {
+              const badge = STATUS_BADGE[trip.status];
+              return (
+                <TouchableOpacity
+                  key={trip.id}
+                  style={styles.recentTripCard}
+                  activeOpacity={0.75}
+                  onPress={() =>
+                    router.push({ pathname: '/trips/[id]', params: { id: trip.id } })
+                  }
+                >
+                  <View style={styles.recentIcon}>
+                    <Ionicons name="car" size={20} color={Colors.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.recentDest} numberOfLines={1}>
+                      {trip.destination || trip.vehicleNo || t('trips.title')}
+                    </Text>
+                    <Text style={styles.recentMeta}>
+                      {formatDate(trip.tripDate)} · {trip.totalCrates} {t('trips.crates')}
+                      {trip.vehicleNo ? ` · ${trip.vehicleNo}` : ''}
+                    </Text>
+                  </View>
+                  <View style={[styles.statusPill, { backgroundColor: badge.bg }]}>
+                    <Text style={[styles.statusText, { color: badge.text }]}>
+                      {t(`trips.status.${trip.status}`)}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={Colors.textDisabled} />
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+
         {/* Farmers Directory Section */}
         <View style={styles.sectionRow}>
-          <Text style={styles.sectionTitle}>{t('farmers.title')}</Text>
+          <Text style={styles.sectionTitle}>
+            {t('farmers.title')} ({filteredFarmers.length})
+          </Text>
           <PrimaryButton
             label={t('farmers.addFarmer')}
             icon="add"
-            onPress={() => setShowAddModal(true)}
+            onPress={() => setShowAddFarmer(true)}
             style={styles.smallAddBtn}
           />
         </View>
@@ -196,48 +347,28 @@ export default function FarmersHomeScreen() {
           placeholder={t('farmers.search')}
         />
 
-        {/* Balance filter */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
-          {(
-            [
-              { key: 'all', label: t('common.all') },
-              { key: 'payable', label: t('farmers.balanceDue') },
-              { key: 'advanceDue', label: t('farmers.advanceDue') },
-            ] as const
-          ).map((chip) => {
-            const isActive = balanceFilter === chip.key;
-            return (
-              <TouchableOpacity
-                key={chip.key}
-                style={[styles.filterChip, isActive && styles.filterChipActive]}
-                onPress={() => setBalanceFilter(chip.key)}
-                activeOpacity={0.75}
-              >
-                <Text style={[styles.filterText, isActive && styles.filterTextActive]}>
-                  {chip.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-
-          {villages.map((v) => {
-            const isActive = villageFilter === v;
-            return (
-              <TouchableOpacity
-                key={v}
-                style={[styles.filterChip, isActive && styles.filterChipActive]}
-                onPress={() => setVillageFilter(isActive ? 'all' : v)}
-                activeOpacity={0.75}
-              >
-                <Text style={[styles.filterText, isActive && styles.filterTextActive]}>{v}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        {/* Dropdown Filters */}
+        <View style={styles.dropdownFiltersRow}>
+          <View style={{ flex: 1 }}>
+            <SelectDropdown
+              placeholder={t('farmers.filterVillage')}
+              options={villageOptions}
+              selectedValue={villageFilter}
+              onSelect={setVillageFilter}
+              searchable={villages.length > 5}
+              searchPlaceholder={t('farmers.village')}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <SelectDropdown
+              placeholder={t('farmers.filterBalance')}
+              options={balanceOptions}
+              selectedValue={balanceFilter}
+              onSelect={(v) => setBalanceFilter(v as BalanceFilter)}
+              searchable={false}
+            />
+          </View>
+        </View>
 
         {filteredFarmers.length === 0 ? (
           <EmptyStateCard
@@ -245,7 +376,7 @@ export default function FarmersHomeScreen() {
             title={t('farmers.noFarmers')}
             subtitle={t('farmers.addFirst')}
             actionLabel={t('farmers.addFarmer')}
-            onAction={() => setShowAddModal(true)}
+            onAction={() => setShowAddFarmer(true)}
           />
         ) : (
           <View style={styles.list}>
@@ -300,7 +431,11 @@ export default function FarmersHomeScreen() {
 
                   <View style={styles.farmerRight}>
                     <View style={[styles.balancePill, { backgroundColor: pillBg }]}>
-                      <Text style={[styles.balanceText, { color: pillText }]}>
+                      <Text
+                        style={[styles.balanceText, { color: pillText }]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                      >
                         {statusLabel}
                       </Text>
                     </View>
@@ -313,11 +448,31 @@ export default function FarmersHomeScreen() {
         )}
       </ScrollView>
 
+      {/* Modals */}
       <FarmerFormModal
-        visible={showAddModal}
+        visible={showAddFarmer}
         title={t('farmers.addFarmer')}
-        onClose={() => setShowAddModal(false)}
+        onClose={() => setShowAddFarmer(false)}
         onSubmit={handleCreateFarmer}
+      />
+
+      <TripFormModal
+        visible={showNewTrip}
+        title={t('trips.addTrip')}
+        onClose={() => setShowNewTrip(false)}
+        onSubmit={handleCreateTrip}
+      />
+
+      <GiveAdvanceModal
+        visible={showAdvance}
+        onClose={() => setShowAdvance(false)}
+        onSaved={loadData}
+      />
+
+      <DistributeSaplingModal
+        visible={showSapling}
+        onClose={() => setShowSapling(false)}
+        onSaved={loadData}
       />
     </View>
   );
@@ -342,7 +497,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Spacing.lg,
+    marginBottom: Spacing.md,
   },
   heroTitle: {
     fontSize: Typography.sizes.xl,
@@ -350,41 +505,42 @@ const styles = StyleSheet.create({
     color: Colors.textInverse,
   },
   heroSubtitle: {
-    fontSize: Typography.sizes.sm,
+    fontSize: Typography.sizes.xs,
     color: Colors.primaryMuted,
     marginTop: 2,
   },
   heroBadge: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
     borderRadius: BorderRadius.full,
     backgroundColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroStatsRow: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderRadius: BorderRadius.md,
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.sm,
+  heroGrid: {
+    gap: Spacing.sm,
   },
-  heroStatBox: { flex: 1, alignItems: 'center' },
-  heroStatValue: {
+  heroRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  heroCell: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: 'rgba(255,255,255,0.13)',
+    borderRadius: BorderRadius.md,
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+  },
+  heroVal: {
     fontSize: Typography.sizes.lg,
     fontWeight: Typography.weights.bold,
     color: Colors.textInverse,
   },
-  heroStatLabel: {
+  heroLbl: {
     fontSize: Typography.sizes.xs,
     color: Colors.primaryMuted,
     marginTop: 2,
-    textAlign: 'center',
-  },
-  heroDivider: {
-    width: 1,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    marginVertical: 4,
   },
   sectionTitle: {
     fontSize: Typography.sizes.lg,
@@ -396,27 +552,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: Spacing.sm,
+    marginTop: Spacing.xs,
     marginBottom: Spacing.sm,
+  },
+  viewAllLink: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.primary,
   },
   smallAddBtn: {
     minHeight: 40,
     paddingHorizontal: Spacing.md,
   },
   actionsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: Spacing.sm,
     marginBottom: Spacing.lg,
   },
+  actionsRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
   actionTile: {
-    width: '48.5%',
+    flex: 1,
+    minWidth: 0,
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.lg,
     borderWidth: 1,
     borderColor: Colors.border,
     padding: Spacing.md,
-    minHeight: 88,
+    minHeight: 84,
     justifyContent: 'space-between',
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
@@ -425,46 +589,82 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   actionIconWrap: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: BorderRadius.md,
     backgroundColor: Colors.primarySurface,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Spacing.sm,
+    marginBottom: Spacing.xs,
   },
   actionLabel: {
     fontSize: Typography.sizes.sm,
     fontWeight: Typography.weights.semibold,
     color: Colors.text,
   },
-  filterRow: {
-    gap: Spacing.sm,
-    paddingTop: Spacing.sm,
-    paddingBottom: Spacing.md,
-  },
-  filterChip: {
-    minHeight: TouchTarget - 8,
-    paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    justifyContent: 'center',
+  emptyTripBanner: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    borderColor: Colors.primaryMuted,
+    padding: Spacing.md,
+    marginBottom: Spacing.lg,
   },
-  filterChipActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  filterText: {
+  emptyTripText: {
+    flex: 1,
     fontSize: Typography.sizes.sm,
-    color: Colors.textSecondary,
+    color: Colors.primaryDark,
     fontWeight: Typography.weights.medium,
   },
-  filterTextActive: {
-    color: Colors.textInverse,
-    fontWeight: Typography.weights.semibold,
+  recentList: {
+    gap: Spacing.xs,
+    marginBottom: Spacing.lg,
+  },
+  recentTripCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.md,
+  },
+  recentIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.primarySurface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recentDest: {
+    fontSize: Typography.sizes.md,
+    fontWeight: Typography.weights.bold,
+    color: Colors.text,
+  },
+  recentMeta: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  statusPill: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.full,
+  },
+  statusText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+  },
+  dropdownFiltersRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+    marginBottom: Spacing.md,
   },
   list: { gap: Spacing.sm },
   farmerCard: {
@@ -514,6 +714,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.sm,
     paddingVertical: 4,
     borderRadius: BorderRadius.full,
+    maxWidth: 136,
   },
   balanceText: {
     fontSize: Typography.sizes.xs,

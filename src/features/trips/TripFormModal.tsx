@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, Spacing, TouchTarget, Typography } from '@/theme';
 import { PrimaryButton } from '@/components';
 import { todayIso } from '@/utils/formatters';
@@ -40,6 +41,7 @@ export function TripFormModal({
   onSubmit,
 }: TripFormModalProps) {
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const [tripDate, setTripDate] = useState(todayIso());
   const [vehicleNo, setVehicleNo] = useState('');
   const [driver, setDriver] = useState('');
@@ -73,7 +75,7 @@ export function TripFormModal({
         style={styles.overlay}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
           <View style={styles.header}>
             <Text style={styles.title}>{title}</Text>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>

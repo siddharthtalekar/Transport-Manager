@@ -13,8 +13,9 @@ import {
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, Spacing, TouchTarget, Typography } from '@/theme';
-import { PrimaryButton } from '@/components';
+import { PrimaryButton, SelectDropdown, type DropdownOption } from '@/components';
 import { calcPartialPayment, calcSettlement } from '@/domain/money';
 import { formatRupees, rupeesToPaise, todayIso } from '@/utils/formatters';
 import {
@@ -25,14 +26,21 @@ import { saveSettlementRecord, type PaymentMode } from './moneyRepo';
 
 interface SettlementModalProps {
   visible: boolean;
+  initialFarmerId?: string;
   onClose: () => void;
   onSaved: () => void;
 }
 
 const MODES: PaymentMode[] = ['cash', 'upi', 'bank'];
 
-export function SettlementModal({ visible, onClose, onSaved }: SettlementModalProps) {
+export function SettlementModal({
+  visible,
+  initialFarmerId,
+  onClose,
+  onSaved,
+}: SettlementModalProps) {
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const [farmersList, setFarmersList] = useState<FarmerWithBalance[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [transportText, setTransportText] = useState('');
@@ -43,25 +51,35 @@ export function SettlementModal({ visible, onClose, onSaved }: SettlementModalPr
     if (visible) {
       const list = listFarmersWithBalance();
       setFarmersList(list);
-      const first = list[0];
-      setSelectedId(first?.id ?? '');
+      const target =
+        (initialFarmerId ? list.find((f) => f.id === initialFarmerId) : undefined) ?? list[0];
+      setSelectedId(target?.id ?? '');
       setTransportText('');
       setMode('cash');
-      if (first) {
-        const net = Math.max(0, first.balance.netBalancePaise);
-        setPaidNowText(net > 0 ? String(net / 100) : '');
+      if (target) {
+        const abs = Math.abs(target.balance.netBalancePaise);
+        setPaidNowText(abs > 0 ? String(abs / 100) : '');
       } else {
         setPaidNowText('');
       }
     }
-  }, [visible]);
+  }, [visible, initialFarmerId]);
+
+  const farmerOptions: DropdownOption[] = useMemo(
+    () =>
+      farmersList.map((f) => ({
+        value: f.id,
+        label: f.name,
+        subtitle: `${f.village ? `${f.village} · ` : ''}${formatRupees(f.balance.netBalancePaise)}`,
+      })),
+    [farmersList],
+  );
 
   const selectedFarmer = useMemo(
     () => farmersList.find((f) => f.id === selectedId) ?? null,
     [farmersList, selectedId],
   );
 
-  // Remaining advances & saplings after prior recoveries/settlements
   const vegAmountPaise = selectedFarmer?.balance.vegetableAmountPaise ?? 0;
   const advancesPaise = selectedFarmer?.balance.totalAdvancePaise ?? 0;
   const saplingDuesPaise = selectedFarmer?.balance.totalSaplingDuePaise ?? 0;
@@ -74,7 +92,6 @@ export function SettlementModal({ visible, onClose, onSaved }: SettlementModalPr
   }, [transportText]);
 
   const settlementResult = useMemo(() => {
-    // Adjust vegAmount with prior recoveries and prior settlements so net reflects current open balance
     const effectiveVeg = Math.max(0, vegAmountPaise + priorRecoveredPaise - priorSettledPaise);
     return calcSettlement({
       vegAmountPaise: effectiveVeg,
@@ -93,10 +110,13 @@ export function SettlementModal({ visible, onClose, onSaved }: SettlementModalPr
     return calcPartialPayment(settlementResult.absoluteAmountPaise, paidNowPaise);
   }, [settlementResult.absoluteAmountPaise, paidNowPaise]);
 
-  const handleSelectFarmer = (f: FarmerWithBalance) => {
-    setSelectedId(f.id);
-    const abs = Math.abs(f.balance.netBalancePaise);
-    setPaidNowText(abs > 0 ? String(abs / 100) : '');
+  const handleSelectFarmer = (id: string) => {
+    setSelectedId(id);
+    const f = farmersList.find((item) => item.id === id);
+    if (f) {
+      const abs = Math.abs(f.balance.netBalancePaise);
+      setPaidNowText(abs > 0 ? String(abs / 100) : '');
+    }
   };
 
   const handleConfirm = () => {
@@ -138,7 +158,7 @@ export function SettlementModal({ visible, onClose, onSaved }: SettlementModalPr
         style={styles.overlay}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
           <View style={styles.header}>
             <Text style={styles.title}>{t('money.settlement')}</Text>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -147,27 +167,14 @@ export function SettlementModal({ visible, onClose, onSaved }: SettlementModalPr
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false}>
-            <Text style={styles.label}>{t('money.selectFarmer')}</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipRow}
-            >
-              {farmersList.map((f) => {
-                const active = selectedId === f.id;
-                return (
-                  <TouchableOpacity
-                    key={f.id}
-                    style={[styles.chip, active && styles.chipActive]}
-                    onPress={() => handleSelectFarmer(f)}
-                  >
-                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                      {f.name}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+            <SelectDropdown
+              label={t('money.selectFarmer')}
+              placeholder={t('money.selectFarmer')}
+              options={farmerOptions}
+              selectedValue={selectedId}
+              onSelect={handleSelectFarmer}
+              searchPlaceholder={t('farmers.search')}
+            />
 
             {selectedFarmer ? (
               <>
@@ -320,20 +327,6 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm,
     marginBottom: Spacing.xs,
   },
-  chipRow: { gap: Spacing.xs, paddingVertical: 4 },
-  chip: {
-    minHeight: 40,
-    paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  chipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  chipText: { fontSize: Typography.sizes.sm, color: Colors.text },
-  chipTextActive: { color: Colors.textInverse, fontWeight: Typography.weights.semibold },
   breakdownCard: {
     backgroundColor: Colors.background,
     borderRadius: BorderRadius.md,

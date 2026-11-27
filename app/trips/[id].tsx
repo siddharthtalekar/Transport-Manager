@@ -11,11 +11,17 @@ import {
   Platform,
   Alert,
 } from 'react-native';
-import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
+import { useLocalSearchParams, useRouter, Stack, useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, Spacing, TouchTarget, Typography } from '@/theme';
-import { EmptyStateCard, PrimaryButton } from '@/components';
+import {
+  EmptyStateCard,
+  PrimaryButton,
+  SelectDropdown,
+  type DropdownOption,
+} from '@/components';
 import { formatDate, formatRupees, rupeesToPaise } from '@/utils/formatters';
 import {
   addTripItem,
@@ -48,15 +54,12 @@ export default function TripDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { t, i18n } = useTranslation();
+  const insets = useSafeAreaInsets();
   const lang = i18n.language || 'en';
 
-  const [detail, setDetail] = useState<TripDetail | null>(() =>
-    id ? getTripDetail(id, lang) : null,
-  );
-  const [farmersList, setFarmersList] = useState<FarmerOption[]>(() => listActiveFarmers());
-  const [vegetablesList, setVegetablesList] = useState<VegetableOption[]>(() =>
-    listActiveVegetables(),
-  );
+  const [detail, setDetail] = useState<TripDetail | null>(null);
+  const [farmersList, setFarmersList] = useState<FarmerOption[]>([]);
+  const [vegetablesList, setVegetablesList] = useState<VegetableOption[]>([]);
 
   // Modals
   const [showEditTrip, setShowEditTrip] = useState(false);
@@ -76,7 +79,7 @@ export default function TripDetailScreen() {
   const [qfVillage, setQfVillage] = useState('');
   const [qfPhone, setQfPhone] = useState('');
 
-  // Market rates state: vegId -> rupee string
+  // Market rates state
   const [marketRateInputs, setMarketRateInputs] = useState<Record<string, string>>({});
 
   const refresh = useCallback(() => {
@@ -85,6 +88,32 @@ export default function TripDetailScreen() {
     setFarmersList(listActiveFarmers());
     setVegetablesList(listActiveVegetables());
   }, [id, lang]);
+
+  useFocusEffect(
+    useCallback(() => {
+      refresh();
+    }, [refresh]),
+  );
+
+  const farmerOptions: DropdownOption[] = useMemo(
+    () =>
+      farmersList.map((f) => ({
+        value: f.id,
+        label: f.name,
+        subtitle: [f.village, f.phone].filter(Boolean).join(' · ') || undefined,
+      })),
+    [farmersList],
+  );
+
+  const vegetableOptions: DropdownOption[] = useMemo(
+    () =>
+      vegetablesList.map((v) => ({
+        value: v.id,
+        label: getLocalizedVegetableName(v, lang),
+        subtitle: v.nameEn !== getLocalizedVegetableName(v, lang) ? v.nameEn : undefined,
+      })),
+    [vegetablesList, lang],
+  );
 
   const openAddItem = () => {
     setEditingItem(null);
@@ -282,10 +311,10 @@ export default function TripDetailScreen() {
 
       <ScrollView
         style={styles.container}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Spacing.xl) + Spacing.md }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Royal Blue Summary Header */}
+        {/* Compact Royal Blue Trip Header */}
         <View style={styles.heroCard}>
           <View style={styles.heroTop}>
             <View style={{ flex: 1 }}>
@@ -307,13 +336,13 @@ export default function TripDetailScreen() {
 
           <View style={styles.heroMetrics}>
             <View style={styles.heroMetricBox}>
-              <Text style={styles.heroMetricVal}>{detail.summary.totalCrates}</Text>
-              <Text style={styles.heroMetricLbl}>{t('trips.totalCrates')}</Text>
+              <Text style={styles.heroMetricVal}>{detail.summary.byFarmer.length}</Text>
+              <Text style={styles.heroMetricLbl}>{t('trips.farmersCount')}</Text>
             </View>
             <View style={styles.heroDivider} />
             <View style={styles.heroMetricBox}>
-              <Text style={styles.heroMetricVal}>{detail.summary.byFarmer.length}</Text>
-              <Text style={styles.heroMetricLbl}>{t('trips.farmersCount')}</Text>
+              <Text style={styles.heroMetricVal}>{detail.summary.totalCrates}</Text>
+              <Text style={styles.heroMetricLbl}>{t('trips.totalCrates')}</Text>
             </View>
             <View style={styles.heroDivider} />
             <View style={styles.heroMetricBox}>
@@ -325,74 +354,19 @@ export default function TripDetailScreen() {
           </View>
         </View>
 
-        {/* Status Flow Bar */}
-        <View style={styles.card}>
-          <View style={styles.statusFlowRow}>
-            {TRIP_STATUS_FLOW.map((st) => {
-              const active = detail.status === st;
-              return (
-                <TouchableOpacity
-                  key={st}
-                  style={[styles.statusStep, active && styles.statusStepActive]}
-                  onPress={() => handleStatusChange(st)}
-                  activeOpacity={0.75}
-                >
-                  <Text style={[styles.statusStepText, active && styles.statusStepTextActive]}>
-                    {t(`trips.status.${st}`)}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-          {nextStatus ? (
-            <PrimaryButton
-              label={`${t('trips.advanceStatus')} ${t(`trips.status.${nextStatus}`)}`}
-              icon="arrow-forward-circle-outline"
-              onPress={() => handleStatusChange(nextStatus)}
-              style={{ marginTop: Spacing.sm }}
-            />
-          ) : null}
-        </View>
-
-        {/* Primary Action Buttons */}
-        <View style={styles.actionRow}>
+        {/* FIRST SECTION: Farmers, Vegetable Type & Quantity List */}
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionTitle}>
+            {t('trips.items')} ({detail.items.length})
+          </Text>
           <PrimaryButton
             label={t('trips.addItem')}
             icon="add"
             onPress={openAddItem}
-            style={{ flex: 1 }}
-          />
-          {detail.items.length > 0 ? (
-            <PrimaryButton
-              label={t('trips.enterMarketRates')}
-              icon="pricetag-outline"
-              variant="outline"
-              onPress={openMarketRates}
-              style={{ flex: 1 }}
-            />
-          ) : null}
-        </View>
-
-        {/* Share Buttons */}
-        <View style={styles.actionRow}>
-          <PrimaryButton
-            label={t('trips.shareText')}
-            icon="chatbubble-ellipses-outline"
-            variant="outline"
-            onPress={handleShareText}
-            style={{ flex: 1 }}
-          />
-          <PrimaryButton
-            label={t('trips.sharePdf')}
-            icon="document-text-outline"
-            variant="outline"
-            onPress={handleSharePdf}
-            style={{ flex: 1 }}
+            style={styles.smallAddBtn}
           />
         </View>
 
-        {/* Trip Items */}
-        <Text style={styles.sectionTitle}>{t('trips.items')}</Text>
         {detail.items.length === 0 ? (
           <EmptyStateCard
             icon="cube-outline"
@@ -420,22 +394,36 @@ export default function TripDetailScreen() {
                     idx === detail.items.length - 1 && styles.rowLast,
                   ]}
                 >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.itemFarmer}>
+                  <View style={styles.indexCircle}>
+                    <Text style={styles.indexText}>{idx + 1}</Text>
+                  </View>
+
+                  <View style={{ flex: 1, marginLeft: Spacing.sm }}>
+                    <Text style={styles.itemFarmer} numberOfLines={1}>
                       {item.farmerName}
                       {item.farmerVillage ? ` (${item.farmerVillage})` : ''}
                     </Text>
-                    <Text style={styles.itemSub}>
-                      {vegName} · {item.crates} {t('trips.crates')}
-                      {item.ratePerCratePaise > 0
-                        ? ` × ${formatRupees(item.ratePerCratePaise)}`
-                        : ''}
-                    </Text>
+                    <View style={styles.itemBadgesRow}>
+                      <View style={styles.vegPill}>
+                        <Text style={styles.vegPillText}>{vegName}</Text>
+                      </View>
+                      <View style={styles.cratePill}>
+                        <Text style={styles.cratePillText}>
+                          {item.crates} {t('trips.crates')}
+                        </Text>
+                      </View>
+                    </View>
                   </View>
+
                   <View style={styles.itemRight}>
                     <Text style={styles.itemAmount}>
                       {item.amountPaise > 0 ? formatRupees(item.amountPaise) : '—'}
                     </Text>
+                    {item.ratePerCratePaise > 0 ? (
+                      <Text style={styles.itemRateSub}>
+                        @{formatRupees(item.ratePerCratePaise)}
+                      </Text>
+                    ) : null}
                     <View style={styles.itemIcons}>
                       <TouchableOpacity
                         onPress={() => openEditItem(item)}
@@ -456,6 +444,65 @@ export default function TripDetailScreen() {
             })}
           </View>
         )}
+
+        {/* OTHER INFO: Actions, Market Rates, Share, Status & Summaries */}
+        {detail.items.length > 0 ? (
+          <View style={styles.actionRow}>
+            <PrimaryButton
+              label={t('trips.enterMarketRates')}
+              icon="pricetag-outline"
+              onPress={openMarketRates}
+              style={{ flex: 1 }}
+            />
+          </View>
+        ) : null}
+
+        <View style={styles.actionRow}>
+          <PrimaryButton
+            label={t('trips.shareText')}
+            icon="chatbubble-ellipses-outline"
+            variant="outline"
+            onPress={handleShareText}
+            style={{ flex: 1 }}
+          />
+          <PrimaryButton
+            label={t('trips.sharePdf')}
+            icon="document-text-outline"
+            variant="outline"
+            onPress={handleSharePdf}
+            style={{ flex: 1 }}
+          />
+        </View>
+
+        {/* Status Flow Bar */}
+        <View style={styles.card}>
+          <View style={styles.statusFlowRow}>
+            {TRIP_STATUS_FLOW.map((st) => {
+              const active = detail.status === st;
+              return (
+                <TouchableOpacity
+                  key={st}
+                  style={[styles.statusStep, active && styles.statusStepActive]}
+                  onPress={() => handleStatusChange(st)}
+                  activeOpacity={0.75}
+                >
+                  <Text style={[styles.statusStepText, active && styles.statusStepTextActive]}>
+                    {t(`trips.status.${st}`)}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          {nextStatus ? (
+            <PrimaryButton
+              label={`${t('trips.advanceStatus')} ${t(`trips.status.${nextStatus}`)}`}
+              icon="arrow-forward-circle-outline"
+              variant="outline"
+              onPress={() => handleStatusChange(nextStatus)}
+              style={{ marginTop: Spacing.sm }}
+            />
+          ) : null}
+        </View>
 
         {/* Summary by Vegetable & Farmer */}
         {detail.items.length > 0 ? (
@@ -530,7 +577,7 @@ export default function TripDetailScreen() {
           style={styles.modalOverlay}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <View style={styles.modalSheet}>
+          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
                 {editingItem ? t('trips.editItem') : t('trips.addItem')}
@@ -544,13 +591,17 @@ export default function TripDetailScreen() {
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false}>
-              {/* Farmer Picker + Quick Add */}
-              <View style={styles.labelRow}>
-                <Text style={styles.label}>{t('trips.selectFarmer')}</Text>
-                <TouchableOpacity onPress={() => setShowQuickFarmer((v) => !v)}>
-                  <Text style={styles.quickAddLink}>+ {t('trips.quickAddFarmer')}</Text>
-                </TouchableOpacity>
-              </View>
+              {/* Proper Farmer Dropdown */}
+              <SelectDropdown
+                label={t('trips.selectFarmer')}
+                placeholder={t('trips.selectFarmer')}
+                options={farmerOptions}
+                selectedValue={selectedFarmerId}
+                onSelect={setSelectedFarmerId}
+                searchPlaceholder={t('farmers.search')}
+                quickAddLabel={`+ ${t('trips.quickAddFarmer')}`}
+                onQuickAddPress={() => setShowQuickFarmer(true)}
+              />
 
               {showQuickFarmer ? (
                 <View style={styles.quickFarmerBox}>
@@ -584,46 +635,15 @@ export default function TripDetailScreen() {
                 </View>
               ) : null}
 
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipRow}
-              >
-                {farmersList.map((f) => {
-                  const active = selectedFarmerId === f.id;
-                  return (
-                    <TouchableOpacity
-                      key={f.id}
-                      style={[styles.pickChip, active && styles.pickChipActive]}
-                      onPress={() => setSelectedFarmerId(f.id)}
-                    >
-                      <Text style={[styles.pickChipText, active && styles.pickChipTextActive]}>
-                        {f.name}
-                        {f.village ? ` (${f.village})` : ''}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-
-              {/* Vegetable Picker */}
-              <Text style={styles.label}>{t('trips.selectVegetable')}</Text>
-              <View style={styles.chipWrap}>
-                {vegetablesList.map((v) => {
-                  const active = selectedVegId === v.id;
-                  return (
-                    <TouchableOpacity
-                      key={v.id}
-                      style={[styles.pickChip, active && styles.pickChipActive]}
-                      onPress={() => setSelectedVegId(v.id)}
-                    >
-                      <Text style={[styles.pickChipText, active && styles.pickChipTextActive]}>
-                        {getLocalizedVegetableName(v, lang)}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
+              {/* Proper Vegetable Dropdown */}
+              <SelectDropdown
+                label={t('trips.selectVegetable')}
+                placeholder={t('trips.selectVegetable')}
+                options={vegetableOptions}
+                selectedValue={selectedVegId}
+                onSelect={setSelectedVegId}
+                searchPlaceholder={t('common.search')}
+              />
 
               {/* Crates */}
               <Text style={styles.label}>{t('trips.crates')}</Text>
@@ -686,7 +706,7 @@ export default function TripDetailScreen() {
           style={styles.modalOverlay}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <View style={styles.modalSheet}>
+          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>{t('trips.enterMarketRates')}</Text>
               <TouchableOpacity
@@ -748,33 +768,28 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { padding: Spacing.md, paddingBottom: Spacing.xxl },
   headerActions: { flexDirection: 'row', gap: Spacing.xs },
-  headerIconBtn: {
-    minWidth: 40,
-    minHeight: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  headerIconBtn: { minWidth: 40, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
   heroCard: {
     backgroundColor: Colors.primary,
     borderRadius: BorderRadius.lg,
-    padding: Spacing.lg,
+    padding: Spacing.md,
     marginBottom: Spacing.md,
   },
   heroTop: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.sm,
   },
   heroTitle: {
-    fontSize: Typography.sizes.xl,
+    fontSize: Typography.sizes.lg,
     fontWeight: Typography.weights.bold,
     color: Colors.textInverse,
   },
   heroMeta: {
     fontSize: Typography.sizes.xs,
     color: Colors.primaryMuted,
-    marginTop: 4,
+    marginTop: 2,
   },
   heroStatusPill: {
     backgroundColor: 'rgba(255,255,255,0.2)',
@@ -795,7 +810,7 @@ const styles = StyleSheet.create({
   },
   heroMetricBox: { flex: 1, alignItems: 'center' },
   heroMetricVal: {
-    fontSize: Typography.sizes.lg,
+    fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.bold,
     color: Colors.textInverse,
   },
@@ -805,6 +820,22 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   heroDivider: { width: 1, backgroundColor: 'rgba(255,255,255,0.2)', marginVertical: 4 },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.sm,
+  },
+  smallAddBtn: {
+    minHeight: 38,
+    paddingHorizontal: Spacing.md,
+  },
+  sectionTitle: {
+    fontSize: Typography.sizes.lg,
+    fontWeight: Typography.weights.bold,
+    color: Colors.text,
+    marginBottom: Spacing.sm,
+  },
   card: {
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.lg,
@@ -813,10 +844,74 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     marginBottom: Spacing.md,
   },
-  statusFlowRow: {
+  itemRow: {
     flexDirection: 'row',
-    gap: 6,
+    alignItems: 'center',
+    paddingVertical: Spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
   },
+  rowLast: { borderBottomWidth: 0 },
+  indexCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: BorderRadius.full,
+    backgroundColor: Colors.primarySurface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  indexText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.primary,
+  },
+  itemFarmer: {
+    fontSize: Typography.sizes.md,
+    fontWeight: Typography.weights.bold,
+    color: Colors.text,
+  },
+  itemBadgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 4,
+  },
+  vegPill: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.sm,
+  },
+  vegPillText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.text,
+  },
+  cratePill: {
+    backgroundColor: Colors.primarySurface,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.sm,
+  },
+  cratePillText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.primary,
+  },
+  itemRight: { alignItems: 'flex-end', marginLeft: Spacing.sm },
+  itemAmount: {
+    fontSize: Typography.sizes.md,
+    fontWeight: Typography.weights.bold,
+    color: Colors.primary,
+  },
+  itemRateSub: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+  },
+  itemIcons: { flexDirection: 'row', gap: Spacing.xs, marginTop: 4 },
+  miniIconBtn: { padding: 4 },
+  actionRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md },
+  statusFlowRow: { flexDirection: 'row', gap: 6 },
   statusStep: {
     flex: 1,
     minHeight: 38,
@@ -828,58 +923,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 4,
   },
-  statusStepActive: {
-    backgroundColor: Colors.primarySurface,
-    borderColor: Colors.primary,
-  },
-  statusStepText: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    fontWeight: Typography.weights.medium,
-  },
-  statusStepTextActive: {
-    color: Colors.primary,
-    fontWeight: Typography.weights.bold,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    marginBottom: Spacing.md,
-  },
-  sectionTitle: {
-    fontSize: Typography.sizes.lg,
-    fontWeight: Typography.weights.bold,
-    color: Colors.text,
-    marginBottom: Spacing.sm,
-    marginTop: Spacing.xs,
-  },
-  itemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: Spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.border,
-  },
-  rowLast: { borderBottomWidth: 0 },
-  itemFarmer: {
-    fontSize: Typography.sizes.md,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.text,
-  },
-  itemSub: {
-    fontSize: Typography.sizes.sm,
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  itemRight: { alignItems: 'flex-end' },
-  itemAmount: {
-    fontSize: Typography.sizes.md,
-    fontWeight: Typography.weights.bold,
-    color: Colors.primary,
-  },
-  itemIcons: { flexDirection: 'row', gap: Spacing.xs, marginTop: 4 },
-  miniIconBtn: { padding: 4 },
+  statusStepActive: { backgroundColor: Colors.primarySurface, borderColor: Colors.primary },
+  statusStepText: { fontSize: Typography.sizes.xs, color: Colors.textSecondary },
+  statusStepTextActive: { color: Colors.primary, fontWeight: Typography.weights.bold },
   summaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -888,16 +934,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: Colors.border,
   },
-  summaryName: {
-    fontSize: Typography.sizes.md,
-    fontWeight: Typography.weights.medium,
-    color: Colors.text,
-  },
-  summaryMeta: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.primary,
-  },
+  summaryName: { fontSize: Typography.sizes.md, fontWeight: Typography.weights.medium, color: Colors.text },
+  summaryMeta: { fontSize: Typography.sizes.sm, fontWeight: Typography.weights.semibold, color: Colors.primary },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.45)',
@@ -916,34 +954,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: Spacing.sm,
   },
-  modalTitle: {
-    fontSize: Typography.sizes.xl,
-    fontWeight: Typography.weights.bold,
-    color: Colors.text,
-  },
-  closeBtn: {
-    minWidth: TouchTarget,
-    minHeight: TouchTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  labelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: Spacing.sm,
-    marginBottom: Spacing.xs,
-  },
-  quickAddLink: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.primary,
-  },
+  modalTitle: { fontSize: Typography.sizes.xl, fontWeight: Typography.weights.bold, color: Colors.text },
+  closeBtn: { minWidth: TouchTarget, minHeight: TouchTarget, alignItems: 'center', justifyContent: 'center' },
   quickFarmerBox: {
     backgroundColor: Colors.primarySurface,
     padding: Spacing.sm,
     borderRadius: BorderRadius.md,
-    marginBottom: Spacing.sm,
+    marginTop: Spacing.xs,
+    marginBottom: Spacing.xs,
   },
   label: {
     fontSize: Typography.sizes.sm,
@@ -951,38 +969,6 @@ const styles = StyleSheet.create({
     color: Colors.text,
     marginTop: Spacing.sm,
     marginBottom: Spacing.xs,
-  },
-  chipRow: {
-    gap: Spacing.xs,
-    paddingVertical: 4,
-  },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.xs,
-  },
-  pickChip: {
-    minHeight: 40,
-    paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  pickChipActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  pickChipText: {
-    fontSize: Typography.sizes.sm,
-    color: Colors.text,
-    fontWeight: Typography.weights.medium,
-  },
-  pickChipTextActive: {
-    color: Colors.textInverse,
-    fontWeight: Typography.weights.semibold,
   },
   input: {
     minHeight: TouchTarget,
@@ -1003,27 +989,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  previewLabel: {
-    fontSize: Typography.sizes.sm,
-    color: Colors.primaryDark,
-    fontWeight: Typography.weights.semibold,
-  },
-  previewValue: {
-    fontSize: Typography.sizes.lg,
-    color: Colors.primary,
-    fontWeight: Typography.weights.bold,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    marginTop: Spacing.lg,
-    marginBottom: Spacing.sm,
-  },
-  rateHint: {
-    fontSize: Typography.sizes.sm,
-    color: Colors.textSecondary,
-    marginBottom: Spacing.md,
-  },
+  previewLabel: { fontSize: Typography.sizes.sm, color: Colors.primaryDark, fontWeight: Typography.weights.semibold },
+  previewValue: { fontSize: Typography.sizes.lg, color: Colors.primary, fontWeight: Typography.weights.bold },
+  modalActions: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.lg, marginBottom: Spacing.sm },
+  rateHint: { fontSize: Typography.sizes.sm, color: Colors.textSecondary, marginBottom: Spacing.md },
   rateRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1033,15 +1002,8 @@ const styles = StyleSheet.create({
     borderBottomColor: Colors.border,
     gap: Spacing.md,
   },
-  rateVegName: {
-    fontSize: Typography.sizes.md,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.text,
-  },
-  rateVegCrates: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-  },
+  rateVegName: { fontSize: Typography.sizes.md, fontWeight: Typography.weights.semibold, color: Colors.text },
+  rateVegCrates: { fontSize: Typography.sizes.xs, color: Colors.textSecondary },
   rateInput: {
     width: 120,
     minHeight: TouchTarget,

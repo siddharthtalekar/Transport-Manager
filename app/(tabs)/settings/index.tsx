@@ -10,10 +10,13 @@ import {
   TextInput,
   Switch,
   Image,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Spacing, Typography, TouchTarget, BorderRadius } from '@/theme';
 import { PrimaryButton } from '@/components';
 import i18n, { type SupportedLocale, SUPPORTED_LOCALES } from '@/i18n';
@@ -81,6 +84,7 @@ function SectionHeader({ title }: { title: string }) {
 
 export default function SettingsScreen() {
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const { lockEnabled, isPinSet, setPin, setLockEnabled } = useAppLockStore();
 
   const [currentLang, setCurrentLang] = useState<SupportedLocale>(
@@ -154,7 +158,7 @@ export default function SettingsScreen() {
     await setPin(pin1);
     await setLockEnabled(true);
     setShowPinModal(false);
-    Alert.alert(t('lock.appLock') ?? t('settings.appLock'), t('lock.pinSaved'));
+    Alert.alert(t('settings.appLock'), t('lock.pinSaved'));
   };
 
   const handleSaveBusiness = () => {
@@ -359,8 +363,11 @@ export default function SettingsScreen() {
 
       {/* Business Profile Modal */}
       <Modal visible={showBizModal} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
             <Text style={styles.modalTitle}>{t('settings.business')}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginVertical: Spacing.sm }}>
               {bizLogo ? <Image source={{ uri: bizLogo }} style={styles.logoPreview} /> : null}
@@ -399,13 +406,16 @@ export default function SettingsScreen() {
               <PrimaryButton label={t('common.save')} onPress={handleSaveBusiness} style={{ flex: 1 }} />
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* PIN Modal */}
       <Modal visible={showPinModal} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
             <Text style={styles.modalTitle}>{t('lock.pinSetTitle')}</Text>
             <TextInput
               style={[styles.input, { marginTop: Spacing.sm }]}
@@ -437,13 +447,16 @@ export default function SettingsScreen() {
               <PrimaryButton label={t('common.save')} onPress={handleSavePin} style={{ flex: 1 }} />
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Vegetables Master Modal */}
       <Modal visible={showVegModal} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalSheet, { maxHeight: '85%' }]}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalSheet, { maxHeight: '85%', paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
             <Text style={styles.modalTitle}>{t('settings.vegetables')}</Text>
             <View style={{ gap: Spacing.xs, marginVertical: Spacing.sm }}>
               <TextInput
@@ -492,13 +505,16 @@ export default function SettingsScreen() {
               style={{ marginTop: Spacing.sm }}
             />
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Saplings Master Modal */}
       <Modal visible={showSapModal} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalSheet, { maxHeight: '85%' }]}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalSheet, { maxHeight: '85%', paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
             <Text style={styles.modalTitle}>{t('settings.saplings')}</Text>
             <View style={{ gap: Spacing.xs, marginVertical: Spacing.sm }}>
               <TextInput
@@ -544,7 +560,7 @@ export default function SettingsScreen() {
               style={{ marginTop: Spacing.sm }}
             />
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
   );

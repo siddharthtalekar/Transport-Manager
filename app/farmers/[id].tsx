@@ -11,6 +11,7 @@ import {
 import { Stack, useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, Spacing, Typography } from '@/theme';
 import { EmptyStateCard, PrimaryButton, StatCard } from '@/components';
 import { formatDate, formatRupees } from '@/utils/formatters';
@@ -22,15 +23,22 @@ import {
   type FarmerProfileData,
 } from '@/features/farmers/farmersRepo';
 import { FarmerFormModal } from '@/features/farmers/FarmerFormModal';
+import { GiveAdvanceModal } from '@/features/money/GiveAdvanceModal';
+import { SettlementModal } from '@/features/money/SettlementModal';
+import { DistributeSaplingModal } from '@/features/plants/DistributeSaplingModal';
 
 export default function FarmerProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { t, i18n } = useTranslation();
+  const insets = useSafeAreaInsets();
   const lang = i18n.language || 'en';
 
   const [profile, setProfile] = useState<FarmerProfileData | null>(null);
   const [showEdit, setShowEdit] = useState(false);
+  const [showAdvance, setShowAdvance] = useState(false);
+  const [showSapling, setShowSapling] = useState(false);
+  const [showSettle, setShowSettle] = useState(false);
 
   const loadProfile = useCallback(() => {
     if (!id) return;
@@ -97,7 +105,7 @@ export default function FarmerProfileScreen() {
 
       <ScrollView
         style={styles.container}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Spacing.xl) + Spacing.md }]}
         showsVerticalScrollIndicator={false}
       >
         {/* Profile Header Card */}
@@ -166,17 +174,24 @@ export default function FarmerProfileScreen() {
           <PrimaryButton
             label={t('money.giveAdvance')}
             icon="cash-outline"
-            onPress={() => router.push('/(tabs)/money')}
+            onPress={() => setShowAdvance(true)}
             style={{ flex: 1 }}
           />
           <PrimaryButton
             label={t('plants.distribute')}
             icon="leaf-outline"
             variant="outline"
-            onPress={() => router.push('/(tabs)/plants')}
+            onPress={() => setShowSapling(true)}
             style={{ flex: 1 }}
           />
         </View>
+        <PrimaryButton
+          label={t('money.settlement')}
+          icon="checkmark-done-outline"
+          variant="outline"
+          onPress={() => setShowSettle(true)}
+          style={{ marginBottom: Spacing.md }}
+        />
 
         {farmer.address || farmer.notes ? (
           <View style={styles.infoCard}>
@@ -210,7 +225,11 @@ export default function FarmerProfileScreen() {
                   ]}
                 >
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.historyTitle}>{item.title}</Text>
+                    <Text style={styles.historyTitle}>
+                      {item.kind === 'advance' || item.kind === 'recovery' || item.kind === 'settlement'
+                        ? t(`money.${item.kind}`)
+                        : item.title}
+                    </Text>
                     <Text style={styles.historySub}>
                       {formatDate(item.date)}
                       {item.subtitle ? `  ·  ${item.subtitle}` : ''}
@@ -253,6 +272,27 @@ export default function FarmerProfileScreen() {
         }}
         onClose={() => setShowEdit(false)}
         onSubmit={handleEdit}
+      />
+
+      <GiveAdvanceModal
+        visible={showAdvance}
+        initialFarmerId={farmer.id}
+        onClose={() => setShowAdvance(false)}
+        onSaved={loadProfile}
+      />
+
+      <DistributeSaplingModal
+        visible={showSapling}
+        initialFarmerId={farmer.id}
+        onClose={() => setShowSapling(false)}
+        onSaved={loadProfile}
+      />
+
+      <SettlementModal
+        visible={showSettle}
+        initialFarmerId={farmer.id}
+        onClose={() => setShowSettle(false)}
+        onSaved={loadProfile}
       />
     </View>
   );

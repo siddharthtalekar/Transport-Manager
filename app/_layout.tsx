@@ -1,8 +1,9 @@
 import React, { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, AppState, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import i18n from '@/i18n';
 
@@ -13,7 +14,16 @@ import { Colors } from '@/theme';
 
 export default function RootLayout() {
   const router = useRouter();
-  const { initialize, isLocked, lockEnabled, isPinSet, isCheckingLock } = useAppLockStore();
+  const { initialize, lock, isLocked, lockEnabled, isPinSet, isCheckingLock } = useAppLockStore();
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background') {
+        lock();
+      }
+    });
+    return () => sub.remove();
+  }, [lock]);
 
   useEffect(() => {
     async function boot() {
@@ -46,8 +56,8 @@ export default function RootLayout() {
   }
 
   return (
-    <>
-      <StatusBar style="auto" />
+    <SafeAreaProvider>
+      <StatusBar style="dark" />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
@@ -70,6 +80,6 @@ export default function RootLayout() {
         />
         <Stack.Screen name="lock" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
       </Stack>
-    </>
+    </SafeAreaProvider>
   );
 }

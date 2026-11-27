@@ -102,11 +102,15 @@ export async function shareBackupFile(): Promise<void> {
 }
 
 export function isExternalBackupOverdue(): boolean {
-  const lastExt = getMeta('last_external_backup_at');
-  if (!lastExt) return true;
-  const ts = Date.parse(lastExt);
-  if (isNaN(ts)) return true;
-  return Date.now() - ts > SEVEN_DAYS_MS;
+  try {
+    const lastExt = getMeta('last_external_backup_at');
+    if (!lastExt) return true;
+    const ts = Date.parse(lastExt);
+    if (isNaN(ts)) return true;
+    return Date.now() - ts > SEVEN_DAYS_MS;
+  } catch {
+    return false;
+  }
 }
 
 function validateBackupPayload(data: unknown): data is BackupPayload {

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -10,9 +10,15 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BorderRadius, Colors, Spacing, TouchTarget, Typography } from '@/theme';
+import { BorderRadius, Colors, Spacing, Typography } from '@/theme';
 import { formatDate, formatRupees } from '@/utils/formatters';
-import { EmptyStateCard, PrimaryButton, StatCard } from '@/components';
+import {
+  EmptyStateCard,
+  PrimaryButton,
+  SelectDropdown,
+  StatCard,
+  type DropdownOption,
+} from '@/components';
 import {
   getMoneyDashboard,
   listPaymentLedger,
@@ -48,6 +54,18 @@ export default function MoneyScreen() {
     useCallback(() => {
       loadData();
     }, [loadData]),
+  );
+
+  const farmerFilterOptions: DropdownOption[] = useMemo(
+    () => [
+      { value: 'all', label: t('common.all') },
+      ...farmers.map((f) => ({
+        value: f.id,
+        label: f.name,
+        subtitle: f.village || undefined,
+      })),
+    ],
+    [farmers, t],
   );
 
   const handleDeletePayment = (entry: LedgerEntry) => {
@@ -112,32 +130,15 @@ export default function MoneyScreen() {
         </View>
 
         <Text style={styles.sectionTitle}>{t('money.ledger')}</Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
-          <TouchableOpacity
-            style={[styles.chip, farmerFilter === 'all' && styles.chipActive]}
-            onPress={() => setFarmerFilter('all')}
-          >
-            <Text style={[styles.chipText, farmerFilter === 'all' && styles.chipTextActive]}>
-              {t('common.all')}
-            </Text>
-          </TouchableOpacity>
-          {farmers.map((f) => {
-            const active = farmerFilter === f.id;
-            return (
-              <TouchableOpacity
-                key={f.id}
-                style={[styles.chip, active && styles.chipActive]}
-                onPress={() => setFarmerFilter(f.id)}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>{f.name}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        <View style={styles.filterDropdownWrap}>
+          <SelectDropdown
+            placeholder={t('money.selectFarmer')}
+            options={farmerFilterOptions}
+            selectedValue={farmerFilter}
+            onSelect={setFarmerFilter}
+            searchPlaceholder={t('farmers.search')}
+          />
+        </View>
 
         {ledger.length === 0 ? (
           <EmptyStateCard
@@ -218,20 +219,7 @@ const styles = StyleSheet.create({
     color: Colors.text,
     marginBottom: Spacing.sm,
   },
-  filterRow: { gap: Spacing.xs, paddingBottom: Spacing.md },
-  chip: {
-    minHeight: TouchTarget - 8,
-    paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  chipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  chipText: { fontSize: Typography.sizes.sm, color: Colors.textSecondary },
-  chipTextActive: { color: Colors.textInverse, fontWeight: Typography.weights.semibold },
+  filterDropdownWrap: { marginBottom: Spacing.md },
   card: {
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.lg,

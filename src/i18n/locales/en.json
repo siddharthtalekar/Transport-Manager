@@ -37,7 +37,10 @@
     "totalFarmers": "Total Farmers",
     "activeTrips": "Active Trips",
     "pendingBalance": "Net Payable",
-    "recentActivity": "Recent Activity"
+    "recentActivity": "Recent Activity",
+    "recentTrips": "Recent Trips",
+    "viewAll": "View All",
+    "noRecentTrips": "No trips yet — tap New Trip to start"
   },
   "lock": {
     "title": "Transport Manager",

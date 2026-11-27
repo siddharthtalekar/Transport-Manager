@@ -15,8 +15,9 @@ import {
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, Spacing, TouchTarget, Typography } from '@/theme';
-import { PrimaryButton } from '@/components';
+import { PrimaryButton, SelectDropdown, type DropdownOption } from '@/components';
 import { calcSaplingTotal } from '@/domain/money';
 import { formatRupees, rupeesToPaise, todayIso } from '@/utils/formatters';
 import { pickAndSavePhoto } from '@/utils/photos';
@@ -34,16 +35,19 @@ import {
 
 interface DistributeSaplingModalProps {
   visible: boolean;
+  initialFarmerId?: string;
   onClose: () => void;
   onSaved: () => void;
 }
 
 export function DistributeSaplingModal({
   visible,
+  initialFarmerId,
   onClose,
   onSaved,
 }: DistributeSaplingModalProps) {
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
 
   const [farmersList, setFarmersList] = useState<FarmerOption[]>([]);
   const [typesList, setTypesList] = useState<SaplingTypeItem[]>([]);
@@ -56,13 +60,11 @@ export function DistributeSaplingModal({
   const [paidInCash, setPaidInCash] = useState(false);
   const [photoPath, setPhotoPath] = useState<string | null>(null);
 
-  // Quick-add farmer
   const [showQuickFarmer, setShowQuickFarmer] = useState(false);
   const [qfName, setQfName] = useState('');
   const [qfVillage, setQfVillage] = useState('');
   const [qfPhone, setQfPhone] = useState('');
 
-  // Quick-add sapling type
   const [showQuickType, setShowQuickType] = useState(false);
   const [qtName, setQtName] = useState('');
   const [qtPrice, setQtPrice] = useState('');
@@ -73,7 +75,7 @@ export function DistributeSaplingModal({
       const st = listSaplingTypes();
       setFarmersList(f);
       setTypesList(st);
-      setFarmerId(f[0]?.id ?? '');
+      setFarmerId(initialFarmerId ?? f[0]?.id ?? '');
       const firstType = st[0];
       setTypeId(firstType?.id ?? '');
       setPriceText(firstType ? String(firstType.defaultPricePaise / 100) : '');
@@ -84,11 +86,34 @@ export function DistributeSaplingModal({
       setShowQuickFarmer(false);
       setShowQuickType(false);
     }
-  }, [visible]);
+  }, [visible, initialFarmerId]);
 
-  const handleSelectType = (st: SaplingTypeItem) => {
-    setTypeId(st.id);
-    setPriceText(String(st.defaultPricePaise / 100));
+  const farmerOptions: DropdownOption[] = useMemo(
+    () =>
+      farmersList.map((f) => ({
+        value: f.id,
+        label: f.name,
+        subtitle: [f.village, f.phone].filter(Boolean).join(' · ') || undefined,
+      })),
+    [farmersList],
+  );
+
+  const saplingOptions: DropdownOption[] = useMemo(
+    () =>
+      typesList.map((st) => ({
+        value: st.id,
+        label: st.name,
+        subtitle: formatRupees(st.defaultPricePaise),
+      })),
+    [typesList],
+  );
+
+  const handleSelectType = (selectedId: string) => {
+    setTypeId(selectedId);
+    const st = typesList.find((item) => item.id === selectedId);
+    if (st) {
+      setPriceText(String(st.defaultPricePaise / 100));
+    }
   };
 
   const handleQuickAddFarmer = () => {
@@ -170,7 +195,7 @@ export function DistributeSaplingModal({
         style={styles.overlay}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
           <View style={styles.header}>
             <Text style={styles.title}>{t('plants.distribute')}</Text>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -179,13 +204,16 @@ export function DistributeSaplingModal({
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false}>
-            {/* Farmer picker */}
-            <View style={styles.labelRow}>
-              <Text style={styles.label}>{t('trips.selectFarmer')}</Text>
-              <TouchableOpacity onPress={() => setShowQuickFarmer((v) => !v)}>
-                <Text style={styles.quickLink}>+ {t('trips.quickAddFarmer')}</Text>
-              </TouchableOpacity>
-            </View>
+            <SelectDropdown
+              label={t('trips.selectFarmer')}
+              placeholder={t('trips.selectFarmer')}
+              options={farmerOptions}
+              selectedValue={farmerId}
+              onSelect={setFarmerId}
+              searchPlaceholder={t('farmers.search')}
+              quickAddLabel={`+ ${t('trips.quickAddFarmer')}`}
+              onQuickAddPress={() => setShowQuickFarmer(true)}
+            />
 
             {showQuickFarmer ? (
               <View style={styles.quickBox}>
@@ -219,35 +247,16 @@ export function DistributeSaplingModal({
               </View>
             ) : null}
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipRow}
-            >
-              {farmersList.map((f) => {
-                const active = farmerId === f.id;
-                return (
-                  <TouchableOpacity
-                    key={f.id}
-                    style={[styles.chip, active && styles.chipActive]}
-                    onPress={() => setFarmerId(f.id)}
-                  >
-                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                      {f.name}
-                      {f.village ? ` (${f.village})` : ''}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-
-            {/* Sapling Type picker */}
-            <View style={styles.labelRow}>
-              <Text style={styles.label}>{t('plants.saplingType')}</Text>
-              <TouchableOpacity onPress={() => setShowQuickType((v) => !v)}>
-                <Text style={styles.quickLink}>+ {t('plants.addType')}</Text>
-              </TouchableOpacity>
-            </View>
+            <SelectDropdown
+              label={t('plants.saplingType')}
+              placeholder={t('plants.saplingType')}
+              options={saplingOptions}
+              selectedValue={typeId}
+              onSelect={handleSelectType}
+              searchPlaceholder={t('common.search')}
+              quickAddLabel={`+ ${t('plants.addType')}`}
+              onQuickAddPress={() => setShowQuickType(true)}
+            />
 
             {showQuickType ? (
               <View style={styles.quickBox}>
@@ -274,24 +283,6 @@ export function DistributeSaplingModal({
               </View>
             ) : null}
 
-            <View style={styles.chipWrap}>
-              {typesList.map((st) => {
-                const active = typeId === st.id;
-                return (
-                  <TouchableOpacity
-                    key={st.id}
-                    style={[styles.chip, active && styles.chipActive]}
-                    onPress={() => handleSelectType(st)}
-                  >
-                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                      {st.name}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            {/* Quantity & Price */}
             <View style={styles.row2}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.label}>{t('plants.quantity')}</Text>
@@ -317,7 +308,6 @@ export function DistributeSaplingModal({
               </View>
             </View>
 
-            {/* Live Auto-calculated Total */}
             <View style={styles.totalBanner}>
               <Text style={styles.totalLabel}>{t('plants.totalAuto')}</Text>
               <Text style={styles.totalValue}>{formatRupees(liveTotalPaise)}</Text>
@@ -332,7 +322,6 @@ export function DistributeSaplingModal({
               placeholderTextColor={Colors.textDisabled}
             />
 
-            {/* Paid in cash toggle */}
             <View style={styles.switchRow}>
               <Text style={styles.switchLabel}>{t('plants.paidInCash')}</Text>
               <Switch
@@ -343,7 +332,6 @@ export function DistributeSaplingModal({
               />
             </View>
 
-            {/* Optional photo */}
             <View style={styles.photoRow}>
               <PrimaryButton
                 label={t('farmers.pickPhoto')}
@@ -406,23 +394,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  labelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: Spacing.sm,
-    marginBottom: Spacing.xs,
-  },
-  quickLink: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.primary,
-  },
   quickBox: {
     backgroundColor: Colors.primarySurface,
     padding: Spacing.sm,
     borderRadius: BorderRadius.md,
-    marginBottom: Spacing.sm,
+    marginTop: Spacing.xs,
+    marginBottom: Spacing.xs,
   },
   label: {
     fontSize: Typography.sizes.sm,
@@ -431,24 +408,6 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm,
     marginBottom: Spacing.xs,
   },
-  chipRow: { gap: Spacing.xs, paddingVertical: 4 },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
-  chip: {
-    minHeight: 40,
-    paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  chipActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  chipText: { fontSize: Typography.sizes.sm, color: Colors.text },
-  chipTextActive: { color: Colors.textInverse, fontWeight: Typography.weights.semibold },
   row2: { flexDirection: 'row', gap: Spacing.sm },
   input: {
     minHeight: TouchTarget,

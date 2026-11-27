@@ -49,6 +49,7 @@ export function StatCard({
 const styles = StyleSheet.create({
   card: {
     flex: 1,
+    minWidth: 0,
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.lg,
     padding: Spacing.md,

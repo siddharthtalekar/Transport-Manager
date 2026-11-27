@@ -1,9 +1,10 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Platform, View } from 'react-native';
+import { View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, TouchTarget, Typography } from '@/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Colors, Typography } from '@/theme';
 
 type TabIconProps = {
   name: React.ComponentProps<typeof Ionicons>['name'];
@@ -13,13 +14,15 @@ type TabIconProps = {
 function TabIcon({ name, color }: TabIconProps) {
   return (
     <View style={{ alignItems: 'center', justifyContent: 'center' }}>
-      <Ionicons name={name} size={23} color={color} />
+      <Ionicons name={name} size={22} color={color} />
     </View>
   );
 }
 
 export default function TabLayout() {
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom, 8);
 
   return (
     <Tabs
@@ -30,9 +33,9 @@ export default function TabLayout() {
           backgroundColor: Colors.surface,
           borderTopColor: Colors.border,
           borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 84 : TouchTarget + 16,
-          paddingBottom: Platform.OS === 'ios' ? 24 : 8,
-          paddingTop: 8,
+          height: 58 + bottomPad,
+          paddingBottom: bottomPad,
+          paddingTop: 6,
           elevation: 8,
           shadowColor: '#0F172A',
           shadowOffset: { width: 0, height: -2 },
@@ -42,6 +45,9 @@ export default function TabLayout() {
         tabBarLabelStyle: {
           fontSize: Typography.sizes.xs,
           fontWeight: Typography.weights.semibold,
+        },
+        tabBarItemStyle: {
+          paddingHorizontal: 2,
         },
         headerStyle: {
           backgroundColor: Colors.surface,

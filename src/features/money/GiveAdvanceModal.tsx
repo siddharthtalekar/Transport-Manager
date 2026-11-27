@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   View,
@@ -13,8 +13,9 @@ import {
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, Spacing, TouchTarget, Typography } from '@/theme';
-import { PrimaryButton } from '@/components';
+import { PrimaryButton, SelectDropdown, type DropdownOption } from '@/components';
 import { rupeesToPaise, todayIso } from '@/utils/formatters';
 import {
   listActiveFarmers,
@@ -25,14 +26,21 @@ import { createPayment, type PaymentMode } from './moneyRepo';
 
 interface GiveAdvanceModalProps {
   visible: boolean;
+  initialFarmerId?: string;
   onClose: () => void;
   onSaved: () => void;
 }
 
 const MODES: PaymentMode[] = ['cash', 'upi', 'bank'];
 
-export function GiveAdvanceModal({ visible, onClose, onSaved }: GiveAdvanceModalProps) {
+export function GiveAdvanceModal({
+  visible,
+  initialFarmerId,
+  onClose,
+  onSaved,
+}: GiveAdvanceModalProps) {
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const [farmersList, setFarmersList] = useState<FarmerOption[]>([]);
   const [farmerId, setFarmerId] = useState('');
   const [amountText, setAmountText] = useState('');
@@ -49,14 +57,24 @@ export function GiveAdvanceModal({ visible, onClose, onSaved }: GiveAdvanceModal
     if (visible) {
       const f = listActiveFarmers();
       setFarmersList(f);
-      setFarmerId(f[0]?.id ?? '');
+      setFarmerId(initialFarmerId ?? f[0]?.id ?? '');
       setAmountText('');
       setPayDate(todayIso());
       setMode('cash');
       setNote('');
       setShowQuickFarmer(false);
     }
-  }, [visible]);
+  }, [visible, initialFarmerId]);
+
+  const farmerOptions: DropdownOption[] = useMemo(
+    () =>
+      farmersList.map((f) => ({
+        value: f.id,
+        label: f.name,
+        subtitle: [f.village, f.phone].filter(Boolean).join(' · ') || undefined,
+      })),
+    [farmersList],
+  );
 
   const handleQuickAddFarmer = () => {
     if (!qfName.trim()) {
@@ -101,7 +119,7 @@ export function GiveAdvanceModal({ visible, onClose, onSaved }: GiveAdvanceModal
         style={styles.overlay}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
           <View style={styles.header}>
             <Text style={styles.title}>{t('money.giveAdvance')}</Text>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -110,12 +128,16 @@ export function GiveAdvanceModal({ visible, onClose, onSaved }: GiveAdvanceModal
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false}>
-            <View style={styles.labelRow}>
-              <Text style={styles.label}>{t('money.selectFarmer')}</Text>
-              <TouchableOpacity onPress={() => setShowQuickFarmer((v) => !v)}>
-                <Text style={styles.quickLink}>+ {t('trips.quickAddFarmer')}</Text>
-              </TouchableOpacity>
-            </View>
+            <SelectDropdown
+              label={t('money.selectFarmer')}
+              placeholder={t('money.selectFarmer')}
+              options={farmerOptions}
+              selectedValue={farmerId}
+              onSelect={setFarmerId}
+              searchPlaceholder={t('farmers.search')}
+              quickAddLabel={`+ ${t('trips.quickAddFarmer')}`}
+              onQuickAddPress={() => setShowQuickFarmer(true)}
+            />
 
             {showQuickFarmer ? (
               <View style={styles.quickBox}>
@@ -148,28 +170,6 @@ export function GiveAdvanceModal({ visible, onClose, onSaved }: GiveAdvanceModal
                 />
               </View>
             ) : null}
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipRow}
-            >
-              {farmersList.map((f) => {
-                const active = farmerId === f.id;
-                return (
-                  <TouchableOpacity
-                    key={f.id}
-                    style={[styles.chip, active && styles.chipActive]}
-                    onPress={() => setFarmerId(f.id)}
-                  >
-                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                      {f.name}
-                      {f.village ? ` (${f.village})` : ''}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
 
             <Text style={styles.label}>{t('money.advanceAmount')}</Text>
             <TextInput
@@ -268,23 +268,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  labelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: Spacing.sm,
-    marginBottom: Spacing.xs,
-  },
-  quickLink: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.primary,
-  },
   quickBox: {
     backgroundColor: Colors.primarySurface,
     padding: Spacing.sm,
     borderRadius: BorderRadius.md,
-    marginBottom: Spacing.sm,
+    marginTop: Spacing.xs,
+    marginBottom: Spacing.xs,
   },
   label: {
     fontSize: Typography.sizes.sm,
@@ -293,20 +282,6 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm,
     marginBottom: Spacing.xs,
   },
-  chipRow: { gap: Spacing.xs, paddingVertical: 4 },
-  chip: {
-    minHeight: 40,
-    paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  chipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  chipText: { fontSize: Typography.sizes.sm, color: Colors.text },
-  chipTextActive: { color: Colors.textInverse, fontWeight: Typography.weights.semibold },
   input: {
     minHeight: TouchTarget,
     backgroundColor: Colors.background,

@@ -37,7 +37,10 @@
     "totalFarmers": "एकूण शेतकरी",
     "activeTrips": "सक्रिय ट्रिप्स",
     "pendingBalance": "निव्वळ देय",
-    "recentActivity": "अलीकडील व्यवहार"
+    "recentActivity": "अलीकडील व्यवहार",
+    "recentTrips": "अलीकडील ट्रिप्स",
+    "viewAll": "सर्व पहा",
+    "noRecentTrips": "अजून ट्रिप्स नाहीत — नवीन ट्रिप सुरू करा"
   },
   "lock": {
     "title": "ट्रान्सपोर्ट मॅनेजर",

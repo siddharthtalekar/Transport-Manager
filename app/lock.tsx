@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppLockStore } from '@/features/settings/appLockStore';
 import { Colors, Spacing, Typography, TouchTarget } from '@/theme';
 
@@ -55,10 +56,11 @@ export default function LockScreen() {
   );
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
+    <SafeAreaView style={{ flex: 1, backgroundColor: Colors.primary }}>
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
       <View style={styles.card}>
         <Text style={styles.title}>{t('lock.title')}</Text>
         <Text style={styles.subtitle}>{t('lock.subtitle')}</Text>
@@ -98,7 +100,8 @@ export default function LockScreen() {
           <Text style={styles.biometricText}>{t('lock.biometric')}</Text>
         </TouchableOpacity>
       </View>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
