@@ -22,12 +22,17 @@ import { PrimaryButton } from '@/components';
 import i18n, { type SupportedLocale, SUPPORTED_LOCALES } from '@/i18n';
 import { useAppLockStore } from '@/features/settings/appLockStore';
 import {
+  createMarket,
   createVegetable,
   getBusinessProfile,
   listAllVegetables,
+  listMarkets,
+  removeMarket,
   saveBusinessProfile,
   saveLanguagePreference,
+  toggleMarketActive,
   toggleVegetableActive,
+  type MarketMasterItem,
   type VegetableMasterItem,
 } from '@/features/settings/settingsRepo';
 import {
@@ -96,6 +101,7 @@ export default function SettingsScreen() {
   const [showBizModal, setShowBizModal] = useState(false);
   const [bizName, setBizName] = useState('');
   const [bizPhone, setBizPhone] = useState('');
+  const [bizVehicleNo, setBizVehicleNo] = useState('');
   const [bizLogo, setBizLogo] = useState<string | null>(null);
 
   // PIN modal
@@ -116,11 +122,17 @@ export default function SettingsScreen() {
   const [newSapName, setNewSapName] = useState('');
   const [newSapPrice, setNewSapPrice] = useState('');
 
+  // Markets modal
+  const [showMarketModal, setShowMarketModal] = useState(false);
+  const [marketList, setMarketList] = useState<MarketMasterItem[]>([]);
+  const [newMarketName, setNewMarketName] = useState('');
+
   const loadMeta = useCallback(() => {
     setBackupOverdue(isExternalBackupOverdue());
     const profile = getBusinessProfile();
     setBizName(profile.name);
     setBizPhone(profile.phone);
+    setBizVehicleNo(profile.vehicleNo);
     setBizLogo(profile.logoPath);
   }, []);
 
@@ -162,7 +174,12 @@ export default function SettingsScreen() {
   };
 
   const handleSaveBusiness = () => {
-    saveBusinessProfile({ name: bizName, phone: bizPhone, logoPath: bizLogo });
+    saveBusinessProfile({
+      name: bizName,
+      phone: bizPhone,
+      vehicleNo: bizVehicleNo,
+      logoPath: bizLogo,
+    });
     setShowBizModal(false);
   };
 
@@ -229,6 +246,18 @@ export default function SettingsScreen() {
     setNewSapName('');
     setNewSapPrice('');
     setSapList(listSaplingTypes(true));
+  };
+
+  const openMarketModal = () => {
+    setMarketList(listMarkets(true));
+    setShowMarketModal(true);
+  };
+
+  const handleAddMarket = () => {
+    if (!newMarketName.trim()) return;
+    createMarket(newMarketName);
+    setNewMarketName('');
+    setMarketList(listMarkets(true));
   };
 
   return (
@@ -303,7 +332,11 @@ export default function SettingsScreen() {
       <SectionHeader title={t('settings.business')} />
       <View style={styles.card}>
         <SettingRow
-          label={bizName ? `${bizName}${bizPhone ? ` (${bizPhone})` : ''}` : t('settings.business')}
+          label={
+            bizName || bizVehicleNo
+              ? [bizName, bizVehicleNo, bizPhone].filter(Boolean).join(' · ')
+              : t('settings.business')
+          }
           icon="business-outline"
           onPress={() => setShowBizModal(true)}
           isLast
@@ -351,6 +384,11 @@ export default function SettingsScreen() {
           label={t('settings.saplings')}
           icon="leaf-outline"
           onPress={openSapModal}
+        />
+        <SettingRow
+          label={t('settings.markets')}
+          icon="location-outline"
+          onPress={openMarketModal}
           isLast
         />
       </View>
@@ -394,6 +432,14 @@ export default function SettingsScreen() {
               onChangeText={setBizPhone}
               placeholder={t('settings.businessPhone')}
               keyboardType="phone-pad"
+              placeholderTextColor={Colors.textDisabled}
+            />
+            <TextInput
+              style={[styles.input, { marginTop: Spacing.sm }]}
+              value={bizVehicleNo}
+              onChangeText={setBizVehicleNo}
+              placeholder={t('settings.vehicleNo')}
+              autoCapitalize="characters"
               placeholderTextColor={Colors.textDisabled}
             />
             <View style={styles.modalBtns}>
@@ -557,6 +603,59 @@ export default function SettingsScreen() {
               label={t('common.done')}
               variant="outline"
               onPress={() => setShowSapModal(false)}
+              style={{ marginTop: Spacing.sm }}
+            />
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Markets Master Modal */}
+      <Modal visible={showMarketModal} animationType="slide" transparent>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalSheet, { maxHeight: '85%', paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
+            <Text style={styles.modalTitle}>{t('settings.markets')}</Text>
+            <View style={{ gap: Spacing.xs, marginVertical: Spacing.sm }}>
+              <TextInput
+                style={styles.input}
+                value={newMarketName}
+                onChangeText={setNewMarketName}
+                placeholder={t('trips.marketName')}
+                placeholderTextColor={Colors.textDisabled}
+              />
+              <PrimaryButton label={t('common.add')} onPress={handleAddMarket} style={{ minHeight: 42 }} />
+            </View>
+            <ScrollView>
+              {marketList.map((m) => (
+                <View key={m.id} style={styles.masterRow}>
+                  <Text style={styles.masterName}>{m.name}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
+                    <Switch
+                      value={m.isActive}
+                      onValueChange={(val) => {
+                        toggleMarketActive(m.id, val);
+                        setMarketList(listMarkets(true));
+                      }}
+                    />
+                    <TouchableOpacity
+                      onPress={() => {
+                        removeMarket(m.id);
+                        setMarketList(listMarkets(true));
+                      }}
+                      style={{ padding: 4 }}
+                    >
+                      <Ionicons name="trash-outline" size={20} color={Colors.danger} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+            <PrimaryButton
+              label={t('common.done')}
+              variant="outline"
+              onPress={() => setShowMarketModal(false)}
               style={{ marginTop: Spacing.sm }}
             />
           </View>

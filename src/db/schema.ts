@@ -52,6 +52,15 @@ export const saplingTypes = sqliteTable('sapling_types', {
 });
 
 // ---------------------------------------------------------------------------
+// markets
+// ---------------------------------------------------------------------------
+export const markets = sqliteTable('markets', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+});
+
+// ---------------------------------------------------------------------------
 // trips
 // ---------------------------------------------------------------------------
 export const trips = sqliteTable(
@@ -90,9 +99,12 @@ export const tripItems = sqliteTable(
       .notNull()
       .references(() => vegetables.id),
     crates: integer('crates').notNull().default(0),
+    bigCrates: integer('big_crates').notNull().default(0),
+    smallCrates: integer('small_crates').notNull().default(0),
     /** Rate stored as paise; 0 means not set yet */
     ratePerCratePaise: integer('rate_per_crate_paise').notNull().default(0),
-    /** Computed after sale: crates × rate */
+    smallRatePerCratePaise: integer('small_rate_per_crate_paise').notNull().default(0),
+    /** Computed after sale: (bigCrates × bigRate) + (smallCrates × smallRate) */
     amountPaise: integer('amount_paise').notNull().default(0),
     /** Transport charge (bhada) per crate in paise */
     bhadaPerCratePaise: integer('bhada_per_crate_paise').notNull().default(0),

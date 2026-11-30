@@ -5,6 +5,7 @@ import { recordAuditSync } from '@/db/audit';
 import { generateId } from '@/utils/uuid';
 import {
   computeItemAmountPaise,
+  computeQualityAmountPaise,
   summarizeTripItems,
   type TripStatus,
   type TripSummary,
@@ -34,7 +35,10 @@ export interface TripItemView {
   vegetableNameMr: string;
   vegetableNameHi: string;
   crates: number;
+  bigCrates: number;
+  smallCrates: number;
   ratePerCratePaise: number;
+  smallRatePerCratePaise: number;
   amountPaise: number;
   bhadaPerCratePaise: number;
   bhadaPaise: number;
@@ -150,7 +154,10 @@ export function getTripDetail(tripId: string, lang: string): TripDetail | null {
       vegetableNameMr: vegetables.nameMr,
       vegetableNameHi: vegetables.nameHi,
       crates: tripItems.crates,
+      bigCrates: tripItems.bigCrates,
+      smallCrates: tripItems.smallCrates,
       ratePerCratePaise: tripItems.ratePerCratePaise,
+      smallRatePerCratePaise: tripItems.smallRatePerCratePaise,
       amountPaise: tripItems.amountPaise,
       bhadaPerCratePaise: tripItems.bhadaPerCratePaise,
       bhadaPaise: tripItems.bhadaPaise,
@@ -206,6 +213,25 @@ export function createTrip(input: CreateTripInput): string {
   const nowIso = new Date().toISOString();
 
   sqlite.withTransactionSync(() => {
+    // Automatically end any currently open trips when starting a new trip
+    const openTrips = db
+      .select({ id: trips.id, status: trips.status })
+      .from(trips)
+      .where(and(eq(trips.isDeleted, false)))
+      .all()
+      .filter((tRow) => tRow.status !== 'settled');
+
+    for (const open of openTrips) {
+      sqlite.runSync(`UPDATE trips SET status = 'settled' WHERE id = ?`, [open.id]);
+      recordAuditSync({
+        tableName: 'trips',
+        recordId: open.id,
+        action: 'update',
+        oldValue: { status: open.status },
+        newValue: { status: 'settled', reason: 'auto_ended_on_new_trip' },
+      });
+    }
+
     sqlite.runSync(
       `INSERT INTO trips (id, trip_date, vehicle_no, driver, destination, status, is_deleted, created_at)
        VALUES (?, ?, ?, ?, ?, 'draft', 0, ?)`,
@@ -295,27 +321,41 @@ export interface TripItemInput {
   tripId: string;
   farmerId: string;
   vegetableId: string;
-  crates: number;
+  bigCrates: number;
+  smallCrates: number;
   ratePerCratePaise: number;
+  smallRatePerCratePaise: number;
   bhadaPerCratePaise: number;
 }
 
 export function addTripItem(input: TripItemInput): string {
   const id = generateId();
-  const amountPaise = computeItemAmountPaise(input.crates, input.ratePerCratePaise);
-  const bhadaPaise = computeItemAmountPaise(input.crates, input.bhadaPerCratePaise);
+  const big = Math.max(0, Math.round(input.bigCrates));
+  const small = Math.max(0, Math.round(input.smallCrates));
+  const crates = big + small;
+  const amountPaise = computeQualityAmountPaise(
+    big,
+    input.ratePerCratePaise,
+    small,
+    input.smallRatePerCratePaise,
+  );
+  const bhadaPaise = computeItemAmountPaise(crates, input.bhadaPerCratePaise);
 
   sqlite.withTransactionSync(() => {
     sqlite.runSync(
-      `INSERT INTO trip_items (id, trip_id, farmer_id, vegetable_id, crates, rate_per_crate_paise, amount_paise, bhada_per_crate_paise, bhada_paise)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO trip_items
+       (id, trip_id, farmer_id, vegetable_id, crates, big_crates, small_crates, rate_per_crate_paise, small_rate_per_crate_paise, amount_paise, bhada_per_crate_paise, bhada_paise)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         input.tripId,
         input.farmerId,
         input.vegetableId,
-        Math.round(input.crates),
+        crates,
+        big,
+        small,
         Math.round(input.ratePerCratePaise),
+        Math.round(input.smallRatePerCratePaise),
         amountPaise,
         Math.round(input.bhadaPerCratePaise),
         bhadaPaise,
@@ -325,7 +365,7 @@ export function addTripItem(input: TripItemInput): string {
       tableName: 'trip_items',
       recordId: id,
       action: 'insert',
-      newValue: { ...input, amountPaise, bhadaPaise },
+      newValue: { ...input, crates, amountPaise, bhadaPaise },
     });
   });
 
@@ -339,19 +379,32 @@ export function updateTripItem(
   const existing = db.select().from(tripItems).where(eq(tripItems.id, itemId)).get();
   if (!existing) return;
 
-  const amountPaise = computeItemAmountPaise(input.crates, input.ratePerCratePaise);
-  const bhadaPaise = computeItemAmountPaise(input.crates, input.bhadaPerCratePaise);
+  const big = Math.max(0, Math.round(input.bigCrates));
+  const small = Math.max(0, Math.round(input.smallCrates));
+  const crates = big + small;
+  const amountPaise = computeQualityAmountPaise(
+    big,
+    input.ratePerCratePaise,
+    small,
+    input.smallRatePerCratePaise,
+  );
+  const bhadaPaise = computeItemAmountPaise(crates, input.bhadaPerCratePaise);
 
   sqlite.withTransactionSync(() => {
     sqlite.runSync(
       `UPDATE trip_items
-       SET farmer_id = ?, vegetable_id = ?, crates = ?, rate_per_crate_paise = ?, amount_paise = ?, bhada_per_crate_paise = ?, bhada_paise = ?
+       SET farmer_id = ?, vegetable_id = ?, crates = ?, big_crates = ?, small_crates = ?,
+           rate_per_crate_paise = ?, small_rate_per_crate_paise = ?, amount_paise = ?,
+           bhada_per_crate_paise = ?, bhada_paise = ?
        WHERE id = ?`,
       [
         input.farmerId,
         input.vegetableId,
-        Math.round(input.crates),
+        crates,
+        big,
+        small,
         Math.round(input.ratePerCratePaise),
+        Math.round(input.smallRatePerCratePaise),
         amountPaise,
         Math.round(input.bhadaPerCratePaise),
         bhadaPaise,
@@ -363,7 +416,7 @@ export function updateTripItem(
       recordId: itemId,
       action: 'update',
       oldValue: existing,
-      newValue: { ...input, amountPaise, bhadaPaise },
+      newValue: { ...input, crates, amountPaise, bhadaPaise },
     });
   });
 }
@@ -413,8 +466,7 @@ export function deleteTripItem(itemId: string): void {
 
 export function applyMarketRates(
   tripId: string,
-  ratesByVegetablePaise: Record<string, number>,
-  markSold: boolean,
+  ratesByVegetablePaise: Record<string, { bigRatePaise: number; smallRatePaise: number }>,
 ): void {
   const existingTrip = db.select().from(trips).where(eq(trips.id, tripId)).get();
   if (!existingTrip) return;
@@ -423,14 +475,19 @@ export function applyMarketRates(
 
   sqlite.withTransactionSync(() => {
     for (const item of items) {
-      const rate = ratesByVegetablePaise[item.vegetableId];
-      if (rate === undefined) continue;
-      const safeRate = Math.max(0, Math.round(rate));
-      const amountPaise = computeItemAmountPaise(item.crates, safeRate);
+      const rateObj = ratesByVegetablePaise[item.vegetableId];
+      if (!rateObj) continue;
+      const safeBigRate = Math.max(0, Math.round(rateObj.bigRatePaise));
+      const safeSmallRate = Math.max(0, Math.round(rateObj.smallRatePaise));
+      const big = item.bigCrates > 0 || item.smallCrates > 0 ? item.bigCrates : item.crates;
+      const small = item.smallCrates;
+      const amountPaise = computeQualityAmountPaise(big, safeBigRate, small, safeSmallRate);
 
       sqlite.runSync(
-        `UPDATE trip_items SET rate_per_crate_paise = ?, amount_paise = ? WHERE id = ?`,
-        [safeRate, amountPaise, item.id],
+        `UPDATE trip_items
+         SET rate_per_crate_paise = ?, small_rate_per_crate_paise = ?, amount_paise = ?
+         WHERE id = ?`,
+        [safeBigRate, safeSmallRate, amountPaise, item.id],
       );
       recordAuditSync({
         tableName: 'trip_items',
@@ -438,23 +495,14 @@ export function applyMarketRates(
         action: 'update',
         oldValue: {
           ratePerCratePaise: item.ratePerCratePaise,
+          smallRatePerCratePaise: item.smallRatePerCratePaise,
           amountPaise: item.amountPaise,
         },
         newValue: {
-          ratePerCratePaise: safeRate,
+          ratePerCratePaise: safeBigRate,
+          smallRatePerCratePaise: safeSmallRate,
           amountPaise,
         },
-      });
-    }
-
-    if (markSold && (existingTrip.status === 'draft' || existingTrip.status === 'loaded')) {
-      sqlite.runSync(`UPDATE trips SET status = 'sold' WHERE id = ?`, [tripId]);
-      recordAuditSync({
-        tableName: 'trips',
-        recordId: tripId,
-        action: 'update',
-        oldValue: { status: existingTrip.status },
-        newValue: { status: 'sold' },
       });
     }
   });

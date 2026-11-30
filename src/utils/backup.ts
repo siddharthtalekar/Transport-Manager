@@ -16,6 +16,7 @@ export interface BackupPayload {
     farmers: Record<string, unknown>[];
     vegetables: Record<string, unknown>[];
     sapling_types: Record<string, unknown>[];
+    markets?: Record<string, unknown>[];
     trips: Record<string, unknown>[];
     trip_items: Record<string, unknown>[];
     payments: Record<string, unknown>[];
@@ -57,6 +58,7 @@ export function buildBackupPayload(): BackupPayload {
       farmers: queryAll('farmers'),
       vegetables: queryAll('vegetables'),
       sapling_types: queryAll('sapling_types'),
+      markets: queryAll('markets'),
       trips: queryAll('trips'),
       trip_items: queryAll('trip_items'),
       payments: queryAll('payments'),
@@ -172,6 +174,7 @@ export async function pickAndRestoreBackup(): Promise<'restored' | 'cancelled' |
       'audit_log',
       'sapling_types',
       'vegetables',
+      'markets',
       'farmers',
       'app_meta',
     ];
@@ -200,6 +203,9 @@ export async function pickAndRestoreBackup(): Promise<'restored' | 'cancelled' |
     insertRows('farmers', tables.farmers);
     insertRows('vegetables', tables.vegetables);
     insertRows('sapling_types', tables.sapling_types);
+    if (Array.isArray(tables.markets)) {
+      insertRows('markets', tables.markets);
+    }
     insertRows('trips', tables.trips);
     insertRows('trip_items', tables.trip_items);
     insertRows('payments', tables.payments);

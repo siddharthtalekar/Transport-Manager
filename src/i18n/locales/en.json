@@ -142,7 +142,17 @@
     "bhadaPerCrate": "Bhada per Crate (₹, optional)",
     "totalBhada": "Total Bhada",
     "setBhadaAll": "Set Bhada",
-    "bhadaHint": "Enter bhada (charge) per crate to apply to all items in this trip."
+    "bhadaHint": "Enter bhada (charge) per crate to apply to all items in this trip.",
+    "selectMarket": "Select Market",
+    "addMarket": "Add New Market",
+    "marketName": "Market Name",
+    "endTrip": "End Trip",
+    "endTripConfirm": "End this trip now?",
+    "tripEnded": "Trip Ended",
+    "bigCrates": "Big Crates",
+    "smallCrates": "Small Crates",
+    "bigRate": "Big Rate (₹)",
+    "smallRate": "Small Rate (₹)"
   },
   "money": {
     "title": "Money",
@@ -210,6 +220,8 @@
     "changePin": "Change PIN",
     "vegetables": "Manage Vegetable Types",
     "saplings": "Manage Sapling Types",
+    "markets": "Manage Markets",
+    "vehicleNo": "Default Vehicle Number",
     "backup": "Backup & Restore",
     "createBackup": "Create Local Backup",
     "shareBackup": "Share Backup File",

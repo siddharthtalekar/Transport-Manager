@@ -1,5 +1,6 @@
 import {
   computeItemAmountPaise,
+  computeQualityAmountPaise,
   getNextTripStatus,
   summarizeTripItems,
 } from '../../features/trips/tripCalculations';
@@ -23,6 +24,17 @@ describe('tripCalculations', () => {
     it('throws on negative inputs', () => {
       expect(() => computeItemAmountPaise(-1, 100)).toThrow(RangeError);
       expect(() => computeItemAmountPaise(5, -100)).toThrow(RangeError);
+    });
+  });
+
+  describe('computeQualityAmountPaise', () => {
+    it('computes combined total for big and small crates with separate rates', () => {
+      // 20 big @ ₹450 (45000) + 10 small @ ₹250 (25000) = 900_000 + 250_000 = 1_150_000
+      expect(computeQualityAmountPaise(20, 45000, 10, 25000)).toBe(1_150_000);
+    });
+
+    it('handles zero small crates', () => {
+      expect(computeQualityAmountPaise(15, 40000, 0, 0)).toBe(600_000);
     });
   });
 

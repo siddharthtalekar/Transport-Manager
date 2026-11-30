@@ -28,16 +28,20 @@ export function buildTripShareText(detail: TripDetail, lang: string): string {
         },
         lang,
       );
+      const cratesDetail =
+        item.smallCrates > 0
+          ? `Big: ${item.bigCrates}, Small: ${item.smallCrates} (Total: ${item.crates})`
+          : `${item.crates} crates`;
       const ratePart =
-        item.ratePerCratePaise > 0
-          ? ` @ ${formatRupees(item.ratePerCratePaise)} = ${formatRupees(item.amountPaise)}`
+        item.amountPaise > 0
+          ? ` = ${formatRupees(item.amountPaise)}`
           : '';
       const bhadaPart =
         item.bhadaPaise > 0
           ? ` | Bhada: ${formatRupees(item.bhadaPaise)} (${formatRupees(item.bhadaPerCratePaise)}/crate)`
           : '';
       lines.push(
-        `${idx + 1}. ${item.farmerName}${item.farmerVillage ? ` (${item.farmerVillage})` : ''} — ${vegName}: ${item.crates} crates${ratePart}${bhadaPart}`,
+        `${idx + 1}. ${item.farmerName}${item.farmerVillage ? ` (${item.farmerVillage})` : ''} — ${vegName}: ${cratesDetail}${ratePart}${bhadaPart}`,
       );
     });
   }
@@ -94,12 +98,16 @@ export function buildTripPdfHtml(detail: TripDetail, lang: string): string {
         },
         lang,
       );
+      const cratesCell =
+        item.smallCrates > 0
+          ? `${item.crates}<br/><small>B:${item.bigCrates} S:${item.smallCrates}</small>`
+          : String(item.crates);
       return `
         <tr>
           <td>${idx + 1}</td>
           <td>${escapeHtml(item.farmerName)}${item.farmerVillage ? `<br/><small>${escapeHtml(item.farmerVillage)}</small>` : ''}</td>
           <td>${escapeHtml(vegName)}</td>
-          <td class="num">${item.crates}</td>
+          <td class="num">${cratesCell}</td>
           <td class="num">${item.bhadaPaise > 0 ? formatRupees(item.bhadaPaise) : '-'}</td>
           <td class="num">${item.ratePerCratePaise > 0 ? formatRupees(item.ratePerCratePaise) : '-'}</td>
           <td class="num">${item.amountPaise > 0 ? formatRupees(item.amountPaise) : '-'}</td>

@@ -201,5 +201,29 @@ function getMigrations(): Migration[] {
         `ALTER TABLE trip_items ADD COLUMN bhada_paise INTEGER NOT NULL DEFAULT 0`,
       ],
     },
+    {
+      version: 3,
+      sql: [
+        `CREATE TABLE IF NOT EXISTS markets (
+          id        TEXT PRIMARY KEY,
+          name      TEXT NOT NULL,
+          is_active INTEGER NOT NULL DEFAULT 1
+        )`,
+        `INSERT OR IGNORE INTO markets (id, name) VALUES
+          ('mkt-001', 'Pune Market'),
+          ('mkt-002', 'Nashik Market'),
+          ('mkt-003', 'Mumbai Vashi')
+        `,
+      ],
+    },
+    {
+      version: 4,
+      sql: [
+        `ALTER TABLE trip_items ADD COLUMN big_crates INTEGER NOT NULL DEFAULT 0`,
+        `ALTER TABLE trip_items ADD COLUMN small_crates INTEGER NOT NULL DEFAULT 0`,
+        `ALTER TABLE trip_items ADD COLUMN small_rate_per_crate_paise INTEGER NOT NULL DEFAULT 0`,
+        `UPDATE trip_items SET big_crates = crates WHERE big_crates = 0 AND crates > 0`,
+      ],
+    },
   ];
 }

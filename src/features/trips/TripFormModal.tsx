@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   View,
@@ -15,8 +15,14 @@ import { useTranslation } from 'react-i18next';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, Spacing, TouchTarget, Typography } from '@/theme';
-import { PrimaryButton } from '@/components';
+import { PrimaryButton, SelectDropdown, type DropdownOption } from '@/components';
 import { todayIso } from '@/utils/formatters';
+import {
+  createMarket,
+  getBusinessProfile,
+  listMarkets,
+  type MarketMasterItem,
+} from '@/features/settings/settingsRepo';
 
 export interface TripFormValues {
   tripDate: string;
@@ -44,17 +50,47 @@ export function TripFormModal({
   const insets = useSafeAreaInsets();
   const [tripDate, setTripDate] = useState(todayIso());
   const [vehicleNo, setVehicleNo] = useState('');
-  const [driver, setDriver] = useState('');
   const [destination, setDestination] = useState('');
+  const [marketsList, setMarketsList] = useState<MarketMasterItem[]>([]);
+
+  // Inline add new market state
+  const [showAddMarket, setShowAddMarket] = useState(false);
+  const [newMarketName, setNewMarketName] = useState('');
 
   useEffect(() => {
     if (visible) {
+      const mList = listMarkets();
+      const bizVehicle = getBusinessProfile().vehicleNo;
+      setMarketsList(mList);
       setTripDate(initialValues?.tripDate ?? todayIso());
-      setVehicleNo(initialValues?.vehicleNo ?? '');
-      setDriver(initialValues?.driver ?? '');
-      setDestination(initialValues?.destination ?? '');
+      setVehicleNo(initialValues?.vehicleNo ?? bizVehicle);
+      setDestination(initialValues?.destination ?? mList[0]?.name ?? '');
+      setShowAddMarket(false);
+      setNewMarketName('');
     }
   }, [visible, initialValues]);
+
+  const marketOptions: DropdownOption[] = useMemo(() => {
+    const base = marketsList.map((m) => ({ value: m.name, label: m.name }));
+    // Ensure an existing trip's custom destination still appears if removed from master list
+    if (destination && !base.some((o) => o.value === destination)) {
+      base.unshift({ value: destination, label: destination });
+    }
+    return base;
+  }, [marketsList, destination]);
+
+  const handleAddNewMarket = () => {
+    const trimmed = newMarketName.trim();
+    if (!trimmed) {
+      Alert.alert(t('common.error'), t('trips.marketName'));
+      return;
+    }
+    createMarket(trimmed);
+    setMarketsList(listMarkets());
+    setDestination(trimmed);
+    setNewMarketName('');
+    setShowAddMarket(false);
+  };
 
   const handleSave = () => {
     if (!destination.trim() && !vehicleNo.trim()) {
@@ -64,7 +100,7 @@ export function TripFormModal({
     onSubmit({
       tripDate: tripDate.trim() || todayIso(),
       vehicleNo: vehicleNo.trim(),
-      driver: driver.trim(),
+      driver: initialValues?.driver ?? '',
       destination: destination.trim(),
     });
   };
@@ -93,13 +129,38 @@ export function TripFormModal({
               placeholderTextColor={Colors.textDisabled}
             />
 
-            <Text style={styles.label}>{t('trips.destination')}</Text>
-            <TextInput
-              style={styles.input}
-              value={destination}
-              onChangeText={setDestination}
-              placeholder="e.g. Pune Market / Nashik"
-              placeholderTextColor={Colors.textDisabled}
+            <View style={styles.marketHeaderRow}>
+              <Text style={styles.label}>{t('trips.destination')}</Text>
+              <TouchableOpacity onPress={() => setShowAddMarket((v) => !v)}>
+                <Text style={styles.addMarketLink}>+ {t('trips.addMarket')}</Text>
+              </TouchableOpacity>
+            </View>
+
+            {showAddMarket ? (
+              <View style={styles.quickMarketBox}>
+                <TextInput
+                  style={styles.input}
+                  value={newMarketName}
+                  onChangeText={setNewMarketName}
+                  placeholder={t('trips.marketName')}
+                  placeholderTextColor={Colors.textDisabled}
+                />
+                <PrimaryButton
+                  label={t('common.save')}
+                  onPress={handleAddNewMarket}
+                  style={{ marginTop: Spacing.xs, minHeight: 40 }}
+                />
+              </View>
+            ) : null}
+
+            <SelectDropdown
+              placeholder={t('trips.selectMarket')}
+              options={marketOptions}
+              selectedValue={destination}
+              onSelect={setDestination}
+              searchPlaceholder={t('common.search')}
+              quickAddLabel={`+ ${t('trips.addMarket')}`}
+              onQuickAddPress={() => setShowAddMarket(true)}
             />
 
             <Text style={styles.label}>{t('trips.vehicle')}</Text>
@@ -112,27 +173,18 @@ export function TripFormModal({
               placeholderTextColor={Colors.textDisabled}
             />
 
-            <Text style={styles.label}>{t('trips.driver')}</Text>
-            <TextInput
-              style={styles.input}
-              value={driver}
-              onChangeText={setDriver}
-              placeholder="e.g. Ramesh"
-              placeholderTextColor={Colors.textDisabled}
-            />
-
             <View style={styles.actions}>
               <PrimaryButton
                 label={t('common.cancel')}
                 variant="outline"
                 onPress={onClose}
-                style={styles.btn}
+                style={{ flex: 1 }}
               />
               <PrimaryButton
                 label={t('common.save')}
                 icon="checkmark-outline"
                 onPress={handleSave}
-                style={styles.btn}
+                style={{ flex: 1 }}
               />
             </View>
           </ScrollView>
@@ -172,6 +224,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  marketHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  addMarketLink: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.primary,
+    marginTop: Spacing.sm,
+  },
+  quickMarketBox: {
+    backgroundColor: Colors.primarySurface,
+    padding: Spacing.sm,
+    borderRadius: BorderRadius.md,
+    marginBottom: Spacing.xs,
+  },
   label: {
     fontSize: Typography.sizes.sm,
     fontWeight: Typography.weights.semibold,
@@ -194,8 +263,5 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     marginTop: Spacing.lg,
     marginBottom: Spacing.sm,
-  },
-  btn: {
-    flex: 1,
   },
 });

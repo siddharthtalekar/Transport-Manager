@@ -26,6 +26,19 @@ export function computeItemAmountPaise(crates: number, ratePerCratePaise: number
   return Math.round(crates) * Math.round(ratePerCratePaise);
 }
 
+/** Compute total amount in paise across Big and Small vegetable qualities */
+export function computeQualityAmountPaise(
+  bigCrates: number,
+  bigRatePaise: number,
+  smallCrates: number,
+  smallRatePaise: number,
+): number {
+  return (
+    computeItemAmountPaise(bigCrates, bigRatePaise) +
+    computeItemAmountPaise(smallCrates, smallRatePaise)
+  );
+}
+
 export interface TripItemSummaryInput {
   farmerId: string;
   farmerName: string;

@@ -36,12 +36,16 @@ import {
   softDeleteTrip,
   updateTrip,
   updateTripItem,
+  updateTripStatus,
   type FarmerOption,
   type TripDetail,
   type TripItemView,
   type VegetableOption,
 } from '@/features/trips/tripsRepo';
-import { computeItemAmountPaise } from '@/features/trips/tripCalculations';
+import {
+  computeItemAmountPaise,
+  computeQualityAmountPaise,
+} from '@/features/trips/tripCalculations';
 import { shareTripAsPdf, shareTripAsText } from '@/features/trips/tripShare';
 import { TripFormModal, type TripFormValues } from '@/features/trips/TripFormModal';
 
@@ -66,8 +70,10 @@ export default function TripDetailScreen() {
   // Item form state
   const [selectedFarmerId, setSelectedFarmerId] = useState('');
   const [selectedVegId, setSelectedVegId] = useState('');
-  const [cratesText, setCratesText] = useState('');
+  const [bigCratesText, setBigCratesText] = useState('');
+  const [smallCratesText, setSmallCratesText] = useState('');
   const [rateText, setRateText] = useState('');
+  const [smallRateText, setSmallRateText] = useState('');
   const [bhadaRateText, setBhadaRateText] = useState('');
 
   // Quick-add farmer inline state
@@ -77,7 +83,9 @@ export default function TripDetailScreen() {
   const [qfPhone, setQfPhone] = useState('');
 
   // Market rates state & bulk bhada state
-  const [marketRateInputs, setMarketRateInputs] = useState<Record<string, string>>({});
+  const [marketRateInputs, setMarketRateInputs] = useState<
+    Record<string, { big: string; small: string }>
+  >({});
   const [bulkBhadaText, setBulkBhadaText] = useState('');
 
   const refresh = useCallback(() => {
@@ -117,8 +125,10 @@ export default function TripDetailScreen() {
     setEditingItem(null);
     setSelectedFarmerId(farmersList[0]?.id ?? '');
     setSelectedVegId(vegetablesList[0]?.id ?? '');
-    setCratesText('');
+    setBigCratesText('');
+    setSmallCratesText('');
     setRateText('');
+    setSmallRateText('');
     setBhadaRateText('');
     setShowQuickFarmer(false);
     setShowItemModal(true);
@@ -128,8 +138,13 @@ export default function TripDetailScreen() {
     setEditingItem(item);
     setSelectedFarmerId(item.farmerId);
     setSelectedVegId(item.vegetableId);
-    setCratesText(String(item.crates));
+    const big = item.bigCrates > 0 || item.smallCrates > 0 ? item.bigCrates : item.crates;
+    setBigCratesText(big > 0 ? String(big) : '');
+    setSmallCratesText(item.smallCrates > 0 ? String(item.smallCrates) : '');
     setRateText(item.ratePerCratePaise > 0 ? String(item.ratePerCratePaise / 100) : '');
+    setSmallRateText(
+      item.smallRatePerCratePaise > 0 ? String(item.smallRatePerCratePaise / 100) : '',
+    );
     setBhadaRateText(item.bhadaPerCratePaise > 0 ? String(item.bhadaPerCratePaise / 100) : '');
     setShowQuickFarmer(false);
     setShowItemModal(true);
@@ -159,13 +174,17 @@ export default function TripDetailScreen() {
       Alert.alert(t('common.error'), t('trips.selectBothRequired'));
       return;
     }
-    const crates = parseInt(cratesText, 10);
-    if (isNaN(crates) || crates <= 0) {
+    const big = bigCratesText.trim() ? parseInt(bigCratesText.trim(), 10) : 0;
+    const small = smallCratesText.trim() ? parseInt(smallCratesText.trim(), 10) : 0;
+    if (isNaN(big) || isNaN(small) || big < 0 || small < 0 || big + small <= 0) {
       Alert.alert(t('common.error'), t('trips.invalidCrates'));
       return;
     }
     const parsedRate = rateText.trim() ? rupeesToPaise(rateText.trim()) : 0;
     const ratePerCratePaise = isNaN(parsedRate) || parsedRate < 0 ? 0 : parsedRate;
+    const parsedSmallRate = smallRateText.trim() ? rupeesToPaise(smallRateText.trim()) : 0;
+    const smallRatePerCratePaise =
+      isNaN(parsedSmallRate) || parsedSmallRate < 0 ? 0 : parsedSmallRate;
     const parsedBhada = bhadaRateText.trim() ? rupeesToPaise(bhadaRateText.trim()) : 0;
     const bhadaPerCratePaise = isNaN(parsedBhada) || parsedBhada < 0 ? 0 : parsedBhada;
 
@@ -173,8 +192,10 @@ export default function TripDetailScreen() {
       updateTripItem(editingItem.id, {
         farmerId: selectedFarmerId,
         vegetableId: selectedVegId,
-        crates,
+        bigCrates: big,
+        smallCrates: small,
         ratePerCratePaise,
+        smallRatePerCratePaise,
         bhadaPerCratePaise,
       });
     } else {
@@ -182,8 +203,10 @@ export default function TripDetailScreen() {
         tripId: id,
         farmerId: selectedFarmerId,
         vegetableId: selectedVegId,
-        crates,
+        bigCrates: big,
+        smallCrates: small,
         ratePerCratePaise,
+        smallRatePerCratePaise,
         bhadaPerCratePaise,
       });
     }
@@ -207,13 +230,19 @@ export default function TripDetailScreen() {
 
   const openMarketRates = () => {
     if (!detail) return;
-    const initial: Record<string, string> = {};
+    const initial: Record<string, { big: string; small: string }> = {};
     for (const v of detail.summary.byVegetable) {
       const sampleItem = detail.items.find((i) => i.vegetableId === v.vegetableId);
-      initial[v.vegetableId] =
-        sampleItem && sampleItem.ratePerCratePaise > 0
-          ? String(sampleItem.ratePerCratePaise / 100)
-          : '';
+      initial[v.vegetableId] = {
+        big:
+          sampleItem && sampleItem.ratePerCratePaise > 0
+            ? String(sampleItem.ratePerCratePaise / 100)
+            : '',
+        small:
+          sampleItem && sampleItem.smallRatePerCratePaise > 0
+            ? String(sampleItem.smallRatePerCratePaise / 100)
+            : '',
+      };
     }
     setMarketRateInputs(initial);
     setShowRatesModal(true);
@@ -221,14 +250,33 @@ export default function TripDetailScreen() {
 
   const handleApplyRates = () => {
     if (!id) return;
-    const ratesPaise: Record<string, number> = {};
+    const ratesPaise: Record<string, { bigRatePaise: number; smallRatePaise: number }> = {};
     for (const [vegId, val] of Object.entries(marketRateInputs)) {
-      const paise = val.trim() ? rupeesToPaise(val.trim()) : 0;
-      ratesPaise[vegId] = isNaN(paise) || paise < 0 ? 0 : paise;
+      const bigP = val.big.trim() ? rupeesToPaise(val.big.trim()) : 0;
+      const smallP = val.small.trim() ? rupeesToPaise(val.small.trim()) : 0;
+      ratesPaise[vegId] = {
+        bigRatePaise: isNaN(bigP) || bigP < 0 ? 0 : bigP,
+        smallRatePaise: isNaN(smallP) || smallP < 0 ? 0 : smallP,
+      };
     }
-    applyMarketRates(id, ratesPaise, true);
+    applyMarketRates(id, ratesPaise);
     setShowRatesModal(false);
     refresh();
+  };
+
+  const handleEndTrip = () => {
+    if (!id) return;
+    Alert.alert(t('trips.endTrip'), t('trips.endTripConfirm'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('trips.endTrip'),
+        style: 'destructive',
+        onPress: () => {
+          updateTripStatus(id, 'settled');
+          refresh();
+        },
+      },
+    ]);
   };
 
   const handleApplyBulkBhada = () => {
@@ -281,18 +329,27 @@ export default function TripDetailScreen() {
   };
 
   const liveItemPreviewPaise = useMemo(() => {
-    const crates = parseInt(cratesText, 10);
-    const rate = rateText.trim() ? rupeesToPaise(rateText.trim()) : 0;
-    if (isNaN(crates) || crates <= 0 || isNaN(rate) || rate < 0) return 0;
-    return computeItemAmountPaise(crates, rate);
-  }, [cratesText, rateText]);
+    const big = bigCratesText.trim() ? parseInt(bigCratesText.trim(), 10) : 0;
+    const small = smallCratesText.trim() ? parseInt(smallCratesText.trim(), 10) : 0;
+    const bigR = rateText.trim() ? rupeesToPaise(rateText.trim()) : 0;
+    const smallR = smallRateText.trim() ? rupeesToPaise(smallRateText.trim()) : 0;
+    if (isNaN(big) || isNaN(small) || big < 0 || small < 0 || big + small <= 0) return 0;
+    return computeQualityAmountPaise(
+      big,
+      isNaN(bigR) || bigR < 0 ? 0 : bigR,
+      small,
+      isNaN(smallR) || smallR < 0 ? 0 : smallR,
+    );
+  }, [bigCratesText, smallCratesText, rateText, smallRateText]);
 
   const liveBhadaPreviewPaise = useMemo(() => {
-    const crates = parseInt(cratesText, 10);
+    const big = bigCratesText.trim() ? parseInt(bigCratesText.trim(), 10) : 0;
+    const small = smallCratesText.trim() ? parseInt(smallCratesText.trim(), 10) : 0;
+    const total = (isNaN(big) ? 0 : Math.max(0, big)) + (isNaN(small) ? 0 : Math.max(0, small));
     const rate = bhadaRateText.trim() ? rupeesToPaise(bhadaRateText.trim()) : 0;
-    if (isNaN(crates) || crates <= 0 || isNaN(rate) || rate < 0) return 0;
-    return computeItemAmountPaise(crates, rate);
-  }, [cratesText, bhadaRateText]);
+    if (total <= 0 || isNaN(rate) || rate < 0) return 0;
+    return computeItemAmountPaise(total, rate);
+  }, [bigCratesText, smallCratesText, bhadaRateText]);
 
   if (!detail) {
     return (
@@ -336,9 +393,22 @@ export default function TripDetailScreen() {
               <Text style={styles.heroMeta}>
                 {formatDate(detail.tripDate)}
                 {detail.vehicleNo ? `  ·  ${detail.vehicleNo}` : ''}
-                {detail.driver ? `  ·  ${detail.driver}` : ''}
               </Text>
             </View>
+            {detail.status === 'settled' ? (
+              <View style={styles.endedBadge}>
+                <Text style={styles.endedBadgeText}>{t('trips.tripEnded')}</Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={styles.endTripBtn}
+                onPress={handleEndTrip}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="stop-circle-outline" size={16} color={Colors.textInverse} />
+                <Text style={styles.endTripBtnText}>{t('trips.endTrip')}</Text>
+              </TouchableOpacity>
+            )}
           </View>
 
           <View style={styles.heroMetrics}>
@@ -423,7 +493,9 @@ export default function TripDetailScreen() {
                       </View>
                       <View style={styles.cratePill}>
                         <Text style={styles.cratePillText}>
-                          {item.crates} {t('trips.crates')}
+                          {item.smallCrates > 0
+                            ? `${t('trips.bigCrates')}: ${item.bigCrates} · ${t('trips.smallCrates')}: ${item.smallCrates}`
+                            : `${item.crates} ${t('trips.crates')}`}
                         </Text>
                       </View>
                       {item.bhadaPaise > 0 ? (
@@ -646,27 +718,57 @@ export default function TripDetailScreen() {
                 searchPlaceholder={t('common.search')}
               />
 
-              {/* Crates */}
-              <Text style={styles.label}>{t('trips.crates')}</Text>
-              <TextInput
-                style={styles.input}
-                value={cratesText}
-                onChangeText={setCratesText}
-                keyboardType="numeric"
-                placeholder="e.g. 25"
-                placeholderTextColor={Colors.textDisabled}
-              />
+              {/* Two Quality Crates: Big & Small */}
+              <View style={styles.row2}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.label}>{t('trips.bigCrates')}</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={bigCratesText}
+                    onChangeText={setBigCratesText}
+                    keyboardType="numeric"
+                    placeholder="e.g. 20"
+                    placeholderTextColor={Colors.textDisabled}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.label}>{t('trips.smallCrates')}</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={smallCratesText}
+                    onChangeText={setSmallCratesText}
+                    keyboardType="numeric"
+                    placeholder="0"
+                    placeholderTextColor={Colors.textDisabled}
+                  />
+                </View>
+              </View>
 
-              {/* Optional Rate */}
-              <Text style={styles.label}>{t('trips.rateOptional')}</Text>
-              <TextInput
-                style={styles.input}
-                value={rateText}
-                onChangeText={setRateText}
-                keyboardType="decimal-pad"
-                placeholder="e.g. 450"
-                placeholderTextColor={Colors.textDisabled}
-              />
+              {/* Optional Rates for Big & Small */}
+              <View style={styles.row2}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.label}>{t('trips.bigRate')}</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={rateText}
+                    onChangeText={setRateText}
+                    keyboardType="decimal-pad"
+                    placeholder="e.g. 450"
+                    placeholderTextColor={Colors.textDisabled}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.label}>{t('trips.smallRate')}</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={smallRateText}
+                    onChangeText={setSmallRateText}
+                    keyboardType="decimal-pad"
+                    placeholder="0"
+                    placeholderTextColor={Colors.textDisabled}
+                  />
+                </View>
+              </View>
 
               {/* Optional Bhada per crate */}
               <Text style={styles.label}>{t('trips.bhadaPerCrate')}</Text>
@@ -739,26 +841,57 @@ export default function TripDetailScreen() {
             <Text style={styles.rateHint}>{t('trips.marketRateHint')}</Text>
 
             <ScrollView showsVerticalScrollIndicator={false}>
-              {detail.summary.byVegetable.map((v) => (
-                <View key={v.vegetableId} style={styles.rateRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.rateVegName}>{v.vegetableName}</Text>
-                    <Text style={styles.rateVegCrates}>
-                      {v.totalCrates} {t('trips.crates')}
-                    </Text>
+              {detail.summary.byVegetable.map((v) => {
+                const hasSmall = detail.items.some(
+                  (i) => i.vegetableId === v.vegetableId && i.smallCrates > 0,
+                );
+                return (
+                  <View key={v.vegetableId} style={styles.rateRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rateVegName}>{v.vegetableName}</Text>
+                      <Text style={styles.rateVegCrates}>
+                        {v.totalCrates} {t('trips.crates')}
+                      </Text>
+                    </View>
+                    <View style={{ gap: 6 }}>
+                      <TextInput
+                        style={styles.rateInput}
+                        value={marketRateInputs[v.vegetableId]?.big ?? ''}
+                        onChangeText={(txt) =>
+                          setMarketRateInputs((prev) => ({
+                            ...prev,
+                            [v.vegetableId]: {
+                              big: txt,
+                              small: prev[v.vegetableId]?.small ?? '',
+                            },
+                          }))
+                        }
+                        keyboardType="decimal-pad"
+                        placeholder={t('trips.bigRate')}
+                        placeholderTextColor={Colors.textDisabled}
+                      />
+                      {hasSmall ? (
+                        <TextInput
+                          style={styles.rateInput}
+                          value={marketRateInputs[v.vegetableId]?.small ?? ''}
+                          onChangeText={(txt) =>
+                            setMarketRateInputs((prev) => ({
+                              ...prev,
+                              [v.vegetableId]: {
+                                big: prev[v.vegetableId]?.big ?? '',
+                                small: txt,
+                              },
+                            }))
+                          }
+                          keyboardType="decimal-pad"
+                          placeholder={t('trips.smallRate')}
+                          placeholderTextColor={Colors.textDisabled}
+                        />
+                      ) : null}
+                    </View>
                   </View>
-                  <TextInput
-                    style={styles.rateInput}
-                    value={marketRateInputs[v.vegetableId] ?? ''}
-                    onChangeText={(txt) =>
-                      setMarketRateInputs((prev) => ({ ...prev, [v.vegetableId]: txt }))
-                    }
-                    keyboardType="decimal-pad"
-                    placeholder="₹ / crate"
-                    placeholderTextColor={Colors.textDisabled}
-                  />
-                </View>
-              ))}
+                );
+              })}
 
               <View style={styles.modalActions}>
                 <PrimaryButton
@@ -846,10 +979,38 @@ const styles = StyleSheet.create({
   },
   heroTop: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    gap: Spacing.sm,
     marginBottom: Spacing.sm,
   },
+  endTripBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.danger,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs + 2,
+    borderRadius: BorderRadius.md,
+    minHeight: 36,
+  },
+  endTripBtnText: {
+    color: Colors.textInverse,
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+  },
+  endedBadge: {
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.full,
+  },
+  endedBadgeText: {
+    color: Colors.textInverse,
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+  },
+  row2: { flexDirection: 'row', gap: Spacing.sm },
   heroTitle: {
     fontSize: Typography.sizes.lg,
     fontWeight: Typography.weights.bold,
