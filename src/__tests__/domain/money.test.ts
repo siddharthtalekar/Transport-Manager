@@ -188,6 +188,20 @@ describe('calcFarmerBalance', () => {
     expect(result.netBalancePaise).toBe(r(-3000));
   });
 
+  it('subtracts prior settlement deductions from remaining advance and sapling dues', () => {
+    const payments: PaymentRecord[] = [{ type: 'advance', amountPaise: r(5000) }];
+    const saplings: SaplingRecord[] = [{ totalPaise: r(3000), paidInCash: false }];
+    const deductions = [
+      { advanceDeductedPaise: r(5000), saplingDeductedPaise: 0 },
+      { advanceDeductedPaise: 0, saplingDeductedPaise: r(1200) },
+    ];
+    const result = calcFarmerBalance([], payments, saplings, deductions);
+    expect(result.totalAdvancePaise).toBe(r(5000));
+    expect(result.remainingAdvancePaise).toBe(0);
+    expect(result.totalSaplingDuePaise).toBe(r(3000));
+    expect(result.remainingSaplingDuePaise).toBe(r(1800));
+  });
+
   // --- Large numbers ---
 
   it('handles large numbers without precision loss (₹99,99,999)', () => {

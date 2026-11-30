@@ -16,7 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, Spacing, TouchTarget, Typography } from '@/theme';
 import { PrimaryButton, SelectDropdown, type DropdownOption } from '@/components';
-import { todayIso } from '@/utils/formatters';
+import { formatRupees, rupeesToPaise, todayIso } from '@/utils/formatters';
 import {
   createMarket,
   getBusinessProfile,
@@ -29,6 +29,7 @@ export interface TripFormValues {
   vehicleNo: string;
   driver: string;
   destination: string;
+  defaultBhadaPerCratePaise?: number;
 }
 
 interface TripFormModalProps {
@@ -51,33 +52,57 @@ export function TripFormModal({
   const [tripDate, setTripDate] = useState(todayIso());
   const [vehicleNo, setVehicleNo] = useState('');
   const [destination, setDestination] = useState('');
+  const [bhadaText, setBhadaText] = useState('');
   const [marketsList, setMarketsList] = useState<MarketMasterItem[]>([]);
 
   // Inline add new market state
   const [showAddMarket, setShowAddMarket] = useState(false);
   const [newMarketName, setNewMarketName] = useState('');
+  const [newMarketBhada, setNewMarketBhada] = useState('');
 
   useEffect(() => {
     if (visible) {
       const mList = listMarkets();
       const bizVehicle = getBusinessProfile().vehicleNo;
+      const defaultDest = initialValues?.destination ?? mList[0]?.name ?? '';
+      const matchedMarket = mList.find((m) => m.name === defaultDest);
+      const initBhadaPaise =
+        initialValues?.defaultBhadaPerCratePaise ?? matchedMarket?.bhadaPerCratePaise ?? 0;
+
       setMarketsList(mList);
       setTripDate(initialValues?.tripDate ?? todayIso());
       setVehicleNo(initialValues?.vehicleNo ?? bizVehicle);
-      setDestination(initialValues?.destination ?? mList[0]?.name ?? '');
+      setDestination(defaultDest);
+      setBhadaText(initBhadaPaise > 0 ? String(initBhadaPaise / 100) : '');
       setShowAddMarket(false);
       setNewMarketName('');
+      setNewMarketBhada('');
     }
   }, [visible, initialValues]);
 
   const marketOptions: DropdownOption[] = useMemo(() => {
-    const base = marketsList.map((m) => ({ value: m.name, label: m.name }));
+    const base = marketsList.map((m) => ({
+      value: m.name,
+      label: m.name,
+      subtitle:
+        m.bhadaPerCratePaise > 0
+          ? `${t('trips.bhada')}: ${formatRupees(m.bhadaPerCratePaise)}/${t('trips.crate')}`
+          : undefined,
+    }));
     // Ensure an existing trip's custom destination still appears if removed from master list
     if (destination && !base.some((o) => o.value === destination)) {
-      base.unshift({ value: destination, label: destination });
+      base.unshift({ value: destination, label: destination, subtitle: undefined });
     }
     return base;
-  }, [marketsList, destination]);
+  }, [marketsList, destination, t]);
+
+  const handleSelectMarket = (marketName: string) => {
+    setDestination(marketName);
+    const matched = marketsList.find((m) => m.name === marketName);
+    if (matched) {
+      setBhadaText(matched.bhadaPerCratePaise > 0 ? String(matched.bhadaPerCratePaise / 100) : '');
+    }
+  };
 
   const handleAddNewMarket = () => {
     const trimmed = newMarketName.trim();
@@ -85,10 +110,14 @@ export function TripFormModal({
       Alert.alert(t('common.error'), t('trips.marketName'));
       return;
     }
-    createMarket(trimmed);
+    const bhadaPaise = newMarketBhada.trim() ? rupeesToPaise(newMarketBhada.trim()) : 0;
+    const safeBhada = isNaN(bhadaPaise) || bhadaPaise < 0 ? 0 : bhadaPaise;
+    createMarket(trimmed, safeBhada);
     setMarketsList(listMarkets());
     setDestination(trimmed);
+    setBhadaText(safeBhada > 0 ? String(safeBhada / 100) : '');
     setNewMarketName('');
+    setNewMarketBhada('');
     setShowAddMarket(false);
   };
 
@@ -97,11 +126,13 @@ export function TripFormModal({
       Alert.alert(t('common.error'), t('trips.enterValidDetails'));
       return;
     }
+    const bhadaPaise = bhadaText.trim() ? rupeesToPaise(bhadaText.trim()) : 0;
     onSubmit({
       tripDate: tripDate.trim() || todayIso(),
       vehicleNo: vehicleNo.trim(),
       driver: initialValues?.driver ?? '',
       destination: destination.trim(),
+      defaultBhadaPerCratePaise: isNaN(bhadaPaise) || bhadaPaise < 0 ? 0 : bhadaPaise,
     });
   };
 
@@ -145,6 +176,14 @@ export function TripFormModal({
                   placeholder={t('trips.marketName')}
                   placeholderTextColor={Colors.textDisabled}
                 />
+                <TextInput
+                  style={[styles.input, { marginTop: Spacing.xs }]}
+                  value={newMarketBhada}
+                  onChangeText={setNewMarketBhada}
+                  placeholder={t('trips.bhadaPerCrate')}
+                  keyboardType="decimal-pad"
+                  placeholderTextColor={Colors.textDisabled}
+                />
                 <PrimaryButton
                   label={t('common.save')}
                   onPress={handleAddNewMarket}
@@ -157,10 +196,20 @@ export function TripFormModal({
               placeholder={t('trips.selectMarket')}
               options={marketOptions}
               selectedValue={destination}
-              onSelect={setDestination}
+              onSelect={handleSelectMarket}
               searchPlaceholder={t('common.search')}
               quickAddLabel={`+ ${t('trips.addMarket')}`}
               onQuickAddPress={() => setShowAddMarket(true)}
+            />
+
+            <Text style={styles.label}>{t('trips.bhadaPerCrate')}</Text>
+            <TextInput
+              style={styles.input}
+              value={bhadaText}
+              onChangeText={setBhadaText}
+              placeholder="0"
+              keyboardType="decimal-pad"
+              placeholderTextColor={Colors.textDisabled}
             />
 
             <Text style={styles.label}>{t('trips.vehicle')}</Text>

@@ -33,7 +33,7 @@ export default function RootLayout() {
         await runMigrations();
         // 2. Restore saved language preference if any
         const savedLang = getLanguagePreference();
-        if (savedLang && (savedLang === 'en' || savedLang === 'mr' || savedLang === 'hi')) {
+        if (savedLang && (savedLang === 'en' || savedLang === 'mr')) {
           await i18n.changeLanguage(savedLang);
         }
       } catch (err) {

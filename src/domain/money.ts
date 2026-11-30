@@ -44,8 +44,12 @@ export interface FarmerBalance {
   vegetableAmountPaise: number;
   /** Sum of advances given to farmer (money farmer owes US) */
   totalAdvancePaise: number;
+  /** Remaining unsettled advances (totalAdvancePaise minus advance deductions in settlements) */
+  remainingAdvancePaise: number;
   /** Sum of sapling costs not paid in cash (money farmer owes US) */
   totalSaplingDuePaise: number;
+  /** Remaining unsettled sapling dues (totalSaplingDuePaise minus sapling deductions in settlements) */
+  remainingSaplingDuePaise: number;
   /** Sum of recovery payments already made BY farmer */
   totalRecoveredPaise: number;
   /** Sum of settlement payments already made TO farmer */
@@ -128,10 +132,16 @@ export function calcSaplingTotal(qty: number, pricePaise: number): number {
  * @param payments    All payment records for the farmer
  * @param saplings    All sapling distribution records for the farmer
  */
+export interface SettlementDeductionRecord {
+  advanceDeductedPaise: number;
+  saplingDeductedPaise: number;
+}
+
 export function calcFarmerBalance(
   vegetables: VegetableCredit[],
   payments: PaymentRecord[],
   saplings: SaplingRecord[],
+  settlementDeductions: SettlementDeductionRecord[] = [],
 ): FarmerBalance {
   const vegetableAmountPaise = vegetables.reduce(
     (sum, v) => sum + Math.round(v.amountPaise),
@@ -154,6 +164,18 @@ export function calcFarmerBalance(
     .filter((s) => !s.isDeleted && !s.paidInCash)
     .reduce((sum, s) => sum + Math.round(s.totalPaise), 0);
 
+  const settledAdvancePaise = settlementDeductions.reduce(
+    (sum, s) => sum + Math.max(0, Math.round(s.advanceDeductedPaise)),
+    0,
+  );
+  const settledSaplingPaise = settlementDeductions.reduce(
+    (sum, s) => sum + Math.max(0, Math.round(s.saplingDeductedPaise)),
+    0,
+  );
+
+  const remainingAdvancePaise = Math.max(0, totalAdvancePaise - settledAdvancePaise);
+  const remainingSaplingDuePaise = Math.max(0, totalSaplingDuePaise - settledSaplingPaise);
+
   // netBalance = what we owe farmer
   // = veg_earned - advances_given - sapling_dues + already_recovered - already_settled
   //
@@ -171,7 +193,9 @@ export function calcFarmerBalance(
   return {
     vegetableAmountPaise,
     totalAdvancePaise,
+    remainingAdvancePaise,
     totalSaplingDuePaise,
+    remainingSaplingDuePaise,
     totalRecoveredPaise,
     totalSettledPaise,
     netBalancePaise,

@@ -114,7 +114,6 @@ export default function SettingsScreen() {
   const [vegList, setVegList] = useState<VegetableMasterItem[]>([]);
   const [newVegEn, setNewVegEn] = useState('');
   const [newVegMr, setNewVegMr] = useState('');
-  const [newVegHi, setNewVegHi] = useState('');
 
   // Saplings modal
   const [showSapModal, setShowSapModal] = useState(false);
@@ -126,6 +125,7 @@ export default function SettingsScreen() {
   const [showMarketModal, setShowMarketModal] = useState(false);
   const [marketList, setMarketList] = useState<MarketMasterItem[]>([]);
   const [newMarketName, setNewMarketName] = useState('');
+  const [newMarketBhada, setNewMarketBhada] = useState('');
 
   const loadMeta = useCallback(() => {
     setBackupOverdue(isExternalBackupOverdue());
@@ -227,10 +227,9 @@ export default function SettingsScreen() {
 
   const handleAddVeg = () => {
     if (!newVegEn.trim()) return;
-    createVegetable({ nameEn: newVegEn, nameMr: newVegMr, nameHi: newVegHi });
+    createVegetable({ nameEn: newVegEn, nameMr: newVegMr, nameHi: '' });
     setNewVegEn('');
     setNewVegMr('');
-    setNewVegHi('');
     setVegList(listAllVegetables());
   };
 
@@ -255,8 +254,10 @@ export default function SettingsScreen() {
 
   const handleAddMarket = () => {
     if (!newMarketName.trim()) return;
-    createMarket(newMarketName);
+    const paise = newMarketBhada.trim() ? rupeesToPaise(newMarketBhada.trim()) : 0;
+    createMarket(newMarketName, isNaN(paise) || paise < 0 ? 0 : paise);
     setNewMarketName('');
+    setNewMarketBhada('');
     setMarketList(listMarkets(true));
   };
 
@@ -396,7 +397,7 @@ export default function SettingsScreen() {
       <SectionHeader title={t('settings.about')} />
       <View style={[styles.card, styles.aboutCard]}>
         <Text style={styles.appName}>Transport Manager</Text>
-        <Text style={styles.version}>100% Offline · SQLite · Expo SDK 58</Text>
+        <Text style={styles.version}>Developed by Siddharth Talekar</Text>
       </View>
 
       {/* Business Profile Modal */}
@@ -519,13 +520,6 @@ export default function SettingsScreen() {
                 placeholder="Marathi name"
                 placeholderTextColor={Colors.textDisabled}
               />
-              <TextInput
-                style={styles.input}
-                value={newVegHi}
-                onChangeText={setNewVegHi}
-                placeholder="Hindi name"
-                placeholderTextColor={Colors.textDisabled}
-              />
               <PrimaryButton label={t('common.add')} onPress={handleAddVeg} style={{ minHeight: 42 }} />
             </View>
             <ScrollView>
@@ -625,12 +619,27 @@ export default function SettingsScreen() {
                 placeholder={t('trips.marketName')}
                 placeholderTextColor={Colors.textDisabled}
               />
+              <TextInput
+                style={styles.input}
+                value={newMarketBhada}
+                onChangeText={setNewMarketBhada}
+                placeholder={t('trips.bhadaPerCrate')}
+                keyboardType="decimal-pad"
+                placeholderTextColor={Colors.textDisabled}
+              />
               <PrimaryButton label={t('common.add')} onPress={handleAddMarket} style={{ minHeight: 42 }} />
             </View>
             <ScrollView>
               {marketList.map((m) => (
                 <View key={m.id} style={styles.masterRow}>
-                  <Text style={styles.masterName}>{m.name}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.masterName}>{m.name}</Text>
+                    {m.bhadaPerCratePaise > 0 ? (
+                      <Text style={{ fontSize: Typography.sizes.xs, color: Colors.primary }}>
+                        {t('trips.bhada')}: {formatRupees(m.bhadaPerCratePaise)}/{t('trips.crate')}
+                      </Text>
+                    ) : null}
+                  </View>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
                     <Switch
                       value={m.isActive}

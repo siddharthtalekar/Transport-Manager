@@ -57,6 +57,7 @@ export const saplingTypes = sqliteTable('sapling_types', {
 export const markets = sqliteTable('markets', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
+  bhadaPerCratePaise: integer('bhada_per_crate_paise').notNull().default(0),
   isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
 });
 
@@ -71,6 +72,7 @@ export const trips = sqliteTable(
     vehicleNo: text('vehicle_no').notNull().default(''),
     driver: text('driver').notNull().default(''),
     destination: text('destination').notNull().default(''),
+    defaultBhadaPerCratePaise: integer('default_bhada_per_crate_paise').notNull().default(0),
     /** draft | loaded | sold | settled */
     status: text('status').notNull().default('draft'),
     isDeleted: integer('is_deleted', { mode: 'boolean' }).notNull().default(false),

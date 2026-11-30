@@ -17,6 +17,7 @@ export interface TripListItem {
   vehicleNo: string;
   driver: string;
   destination: string;
+  defaultBhadaPerCratePaise: number;
   status: TripStatus;
   totalCrates: number;
   totalAmountPaise: number;
@@ -50,6 +51,7 @@ export interface TripDetail {
   vehicleNo: string;
   driver: string;
   destination: string;
+  defaultBhadaPerCratePaise: number;
   status: TripStatus;
   createdAt: string;
   items: TripItemView[];
@@ -124,6 +126,7 @@ export function listTrips(statusFilter?: TripStatus | 'all'): TripListItem[] {
       vehicleNo: row.vehicleNo,
       driver: row.driver,
       destination: row.destination,
+      defaultBhadaPerCratePaise: row.defaultBhadaPerCratePaise ?? 0,
       status: (row.status as TripStatus) ?? 'draft',
       totalCrates: agg?.totalCrates ?? 0,
       totalAmountPaise: agg?.totalAmountPaise ?? 0,
@@ -194,6 +197,7 @@ export function getTripDetail(tripId: string, lang: string): TripDetail | null {
     vehicleNo: trip.vehicleNo,
     driver: trip.driver,
     destination: trip.destination,
+    defaultBhadaPerCratePaise: trip.defaultBhadaPerCratePaise ?? 0,
     status: (trip.status as TripStatus) ?? 'draft',
     createdAt: trip.createdAt,
     items: joined,
@@ -206,11 +210,13 @@ export interface CreateTripInput {
   vehicleNo: string;
   driver: string;
   destination: string;
+  defaultBhadaPerCratePaise?: number;
 }
 
 export function createTrip(input: CreateTripInput): string {
   const id = generateId();
   const nowIso = new Date().toISOString();
+  const safeBhada = Math.max(0, Math.round(input.defaultBhadaPerCratePaise ?? 0));
 
   sqlite.withTransactionSync(() => {
     // Automatically end any currently open trips when starting a new trip
@@ -233,14 +239,15 @@ export function createTrip(input: CreateTripInput): string {
     }
 
     sqlite.runSync(
-      `INSERT INTO trips (id, trip_date, vehicle_no, driver, destination, status, is_deleted, created_at)
-       VALUES (?, ?, ?, ?, ?, 'draft', 0, ?)`,
+      `INSERT INTO trips (id, trip_date, vehicle_no, driver, destination, default_bhada_per_crate_paise, status, is_deleted, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'draft', 0, ?)`,
       [
         id,
         input.tripDate.trim(),
         input.vehicleNo.trim().toUpperCase(),
         input.driver.trim(),
         input.destination.trim(),
+        safeBhada,
         nowIso,
       ],
     );
@@ -248,7 +255,7 @@ export function createTrip(input: CreateTripInput): string {
       tableName: 'trips',
       recordId: id,
       action: 'insert',
-      newValue: { ...input, status: 'draft' },
+      newValue: { ...input, defaultBhadaPerCratePaise: safeBhada, status: 'draft' },
     });
   });
 
@@ -258,15 +265,20 @@ export function createTrip(input: CreateTripInput): string {
 export function updateTrip(tripId: string, input: CreateTripInput): void {
   const existing = db.select().from(trips).where(eq(trips.id, tripId)).get();
   if (!existing) return;
+  const safeBhada = Math.max(
+    0,
+    Math.round(input.defaultBhadaPerCratePaise ?? existing.defaultBhadaPerCratePaise ?? 0),
+  );
 
   sqlite.withTransactionSync(() => {
     sqlite.runSync(
-      `UPDATE trips SET trip_date = ?, vehicle_no = ?, driver = ?, destination = ? WHERE id = ?`,
+      `UPDATE trips SET trip_date = ?, vehicle_no = ?, driver = ?, destination = ?, default_bhada_per_crate_paise = ? WHERE id = ?`,
       [
         input.tripDate.trim(),
         input.vehicleNo.trim().toUpperCase(),
         input.driver.trim(),
         input.destination.trim(),
+        safeBhada,
         tripId,
       ],
     );
@@ -279,8 +291,9 @@ export function updateTrip(tripId: string, input: CreateTripInput): void {
         vehicleNo: existing.vehicleNo,
         driver: existing.driver,
         destination: existing.destination,
+        defaultBhadaPerCratePaise: existing.defaultBhadaPerCratePaise,
       },
-      newValue: input,
+      newValue: { ...input, defaultBhadaPerCratePaise: safeBhada },
     });
   });
 }
@@ -426,6 +439,10 @@ export function applyTripBhada(tripId: string, bhadaPerCratePaise: number): void
   const items = db.select().from(tripItems).where(eq(tripItems.tripId, tripId)).all();
 
   sqlite.withTransactionSync(() => {
+    sqlite.runSync(
+      `UPDATE trips SET default_bhada_per_crate_paise = ? WHERE id = ?`,
+      [safeRate, tripId],
+    );
     for (const item of items) {
       const bhadaPaise = computeItemAmountPaise(item.crates, safeRate);
       sqlite.runSync(

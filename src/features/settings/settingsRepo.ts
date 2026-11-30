@@ -15,6 +15,7 @@ export interface BusinessProfile {
 export interface MarketMasterItem {
   id: string;
   name: string;
+  bhadaPerCratePaise: number;
   isActive: boolean;
 }
 
@@ -134,22 +135,24 @@ export function listMarkets(includeInactive = false): MarketMasterItem[] {
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
+    bhadaPerCratePaise: r.bhadaPerCratePaise,
     isActive: r.isActive,
   }));
 }
 
-export function createMarket(name: string): string {
+export function createMarket(name: string, bhadaPerCratePaise = 0): string {
   const id = generateId();
+  const safeBhada = Math.max(0, Math.round(bhadaPerCratePaise));
   sqlite.withTransactionSync(() => {
-    sqlite.runSync(`INSERT INTO markets (id, name, is_active) VALUES (?, ?, 1)`, [
-      id,
-      name.trim(),
-    ]);
+    sqlite.runSync(
+      `INSERT INTO markets (id, name, bhada_per_crate_paise, is_active) VALUES (?, ?, ?, 1)`,
+      [id, name.trim(), safeBhada],
+    );
     recordAuditSync({
       tableName: 'markets',
       recordId: id,
       action: 'insert',
-      newValue: { name: name.trim() },
+      newValue: { name: name.trim(), bhadaPerCratePaise: safeBhada },
     });
   });
   return id;

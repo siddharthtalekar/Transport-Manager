@@ -121,7 +121,10 @@ export default function TripDetailScreen() {
     [vegetablesList, lang],
   );
 
+  const isEnded = detail?.status === 'settled';
+
   const openAddItem = () => {
+    if (isEnded) return;
     setEditingItem(null);
     setSelectedFarmerId(farmersList[0]?.id ?? '');
     setSelectedVegId(vegetablesList[0]?.id ?? '');
@@ -129,12 +132,17 @@ export default function TripDetailScreen() {
     setSmallCratesText('');
     setRateText('');
     setSmallRateText('');
-    setBhadaRateText('');
+    setBhadaRateText(
+      detail?.defaultBhadaPerCratePaise
+        ? String(detail.defaultBhadaPerCratePaise / 100)
+        : '',
+    );
     setShowQuickFarmer(false);
     setShowItemModal(true);
   };
 
   const openEditItem = (item: TripItemView) => {
+    if (isEnded) return;
     setEditingItem(item);
     setSelectedFarmerId(item.farmerId);
     setSelectedVegId(item.vegetableId);
@@ -215,6 +223,7 @@ export default function TripDetailScreen() {
   };
 
   const handleDeleteItem = (item: TripItemView) => {
+    if (isEnded) return;
     Alert.alert(t('trips.deleteItem'), item.farmerName, [
       { text: t('common.cancel'), style: 'cancel' },
       {
@@ -367,9 +376,11 @@ export default function TripDetailScreen() {
           title: detail.destination || detail.vehicleNo || t('trips.tripDetails'),
           headerRight: () => (
             <View style={styles.headerActions}>
-              <TouchableOpacity onPress={() => setShowEditTrip(true)} style={styles.headerIconBtn}>
-                <Ionicons name="create-outline" size={22} color={Colors.primary} />
-              </TouchableOpacity>
+              {!isEnded ? (
+                <TouchableOpacity onPress={() => setShowEditTrip(true)} style={styles.headerIconBtn}>
+                  <Ionicons name="create-outline" size={22} color={Colors.primary} />
+                </TouchableOpacity>
+              ) : null}
               <TouchableOpacity onPress={handleDeleteTrip} style={styles.headerIconBtn}>
                 <Ionicons name="trash-outline" size={22} color={Colors.danger} />
               </TouchableOpacity>
@@ -443,21 +454,23 @@ export default function TripDetailScreen() {
           <Text style={styles.sectionTitle}>
             {t('trips.items')} ({detail.items.length})
           </Text>
-          <PrimaryButton
-            label={t('trips.addItem')}
-            icon="add"
-            onPress={openAddItem}
-            style={styles.smallAddBtn}
-          />
+          {!isEnded ? (
+            <PrimaryButton
+              label={t('trips.addItem')}
+              icon="add"
+              onPress={openAddItem}
+              style={styles.smallAddBtn}
+            />
+          ) : null}
         </View>
 
         {detail.items.length === 0 ? (
           <EmptyStateCard
             icon="cube-outline"
             title={t('trips.noItems')}
-            subtitle={t('trips.addFirstItem')}
-            actionLabel={t('trips.addItem')}
-            onAction={openAddItem}
+            subtitle={!isEnded ? t('trips.addFirstItem') : undefined}
+            actionLabel={!isEnded ? t('trips.addItem') : undefined}
+            onAction={!isEnded ? openAddItem : undefined}
           />
         ) : (
           <View style={styles.card}>
@@ -517,20 +530,22 @@ export default function TripDetailScreen() {
                         @{formatRupees(item.ratePerCratePaise)}
                       </Text>
                     ) : null}
-                    <View style={styles.itemIcons}>
-                      <TouchableOpacity
-                        onPress={() => openEditItem(item)}
-                        style={styles.miniIconBtn}
-                      >
-                        <Ionicons name="create-outline" size={18} color={Colors.primary} />
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        onPress={() => handleDeleteItem(item)}
-                        style={styles.miniIconBtn}
-                      >
-                        <Ionicons name="trash-outline" size={18} color={Colors.danger} />
-                      </TouchableOpacity>
-                    </View>
+                    {!isEnded ? (
+                      <View style={styles.itemIcons}>
+                        <TouchableOpacity
+                          onPress={() => openEditItem(item)}
+                          style={styles.miniIconBtn}
+                        >
+                          <Ionicons name="create-outline" size={18} color={Colors.primary} />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => handleDeleteItem(item)}
+                          style={styles.miniIconBtn}
+                        >
+                          <Ionicons name="trash-outline" size={18} color={Colors.danger} />
+                        </TouchableOpacity>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
               );
@@ -538,8 +553,8 @@ export default function TripDetailScreen() {
           </View>
         )}
 
-        {/* OTHER INFO: Actions, Market Rates, Set Bhada, Share, Status & Summaries */}
-        {detail.items.length > 0 ? (
+        {/* OTHER INFO: Actions, Market Rates, Set Bhada, Share & Summaries */}
+        {!isEnded && detail.items.length > 0 ? (
           <View style={styles.actionRow}>
             <PrimaryButton
               label={t('trips.enterMarketRates')}
@@ -552,7 +567,11 @@ export default function TripDetailScreen() {
               icon="cash-outline"
               variant="outline"
               onPress={() => {
-                setBulkBhadaText('');
+                setBulkBhadaText(
+                  detail?.defaultBhadaPerCratePaise
+                    ? String(detail.defaultBhadaPerCratePaise / 100)
+                    : '',
+                );
                 setShowBhadaModal(true);
               }}
               style={{ flex: 1 }}
@@ -634,6 +653,7 @@ export default function TripDetailScreen() {
           vehicleNo: detail.vehicleNo,
           driver: detail.driver,
           destination: detail.destination,
+          defaultBhadaPerCratePaise: detail.defaultBhadaPerCratePaise,
         }}
         onClose={() => setShowEditTrip(false)}
         onSubmit={handleEditTrip}

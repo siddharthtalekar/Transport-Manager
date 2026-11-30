@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -12,7 +12,12 @@ import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Spacing, TouchTarget, Typography } from '@/theme';
 import { formatDate, formatRupees } from '@/utils/formatters';
-import { EmptyStateCard, PrimaryButton } from '@/components';
+import {
+  EmptyStateCard,
+  PrimaryButton,
+  SelectDropdown,
+  type DropdownOption,
+} from '@/components';
 import {
   listSaplingDistributions,
   listSaplingTypes,
@@ -22,11 +27,28 @@ import {
 } from '@/features/plants/plantsRepo';
 import { DistributeSaplingModal } from '@/features/plants/DistributeSaplingModal';
 
+const MONTH_OPTIONS = [
+  { value: '01', label: '01 · Jan' },
+  { value: '02', label: '02 · Feb' },
+  { value: '03', label: '03 · Mar' },
+  { value: '04', label: '04 · Apr' },
+  { value: '05', label: '05 · May' },
+  { value: '06', label: '06 · Jun' },
+  { value: '07', label: '07 · Jul' },
+  { value: '08', label: '08 · Aug' },
+  { value: '09', label: '09 · Sep' },
+  { value: '10', label: '10 · Oct' },
+  { value: '11', label: '11 · Nov' },
+  { value: '12', label: '12 · Dec' },
+] as const;
+
 export default function PlantsScreen() {
   const { t } = useTranslation();
   const [types, setTypes] = useState<SaplingTypeItem[]>([]);
   const [distributions, setDistributions] = useState<SaplingDistributionView[]>([]);
   const [typeFilter, setTypeFilter] = useState<string>('all');
+  const [yearFilter, setYearFilter] = useState<string>('all');
+  const [monthFilter, setMonthFilter] = useState<string>('all');
   const [showDistModal, setShowDistModal] = useState(false);
 
   const loadData = useCallback(() => {
@@ -43,6 +65,35 @@ export default function PlantsScreen() {
       loadData();
     }, [loadData]),
   );
+
+  const yearOptions: DropdownOption[] = useMemo(() => {
+    const years = new Set<string>([String(new Date().getFullYear())]);
+    for (const d of distributions) {
+      const yr = d.distDate.slice(0, 4);
+      if (/^\d{4}$/.test(yr)) years.add(yr);
+    }
+    const sorted = Array.from(years).sort((a, b) => b.localeCompare(a));
+    return [
+      { value: 'all', label: t('plants.allYears') },
+      ...sorted.map((y) => ({ value: y, label: y })),
+    ];
+  }, [distributions, t]);
+
+  const monthOptions: DropdownOption[] = useMemo(
+    () => [
+      { value: 'all', label: t('plants.allMonths') },
+      ...MONTH_OPTIONS.map((m) => ({ value: m.value, label: m.label })),
+    ],
+    [t],
+  );
+
+  const filteredDistributions = useMemo(() => {
+    return distributions.filter((d) => {
+      if (yearFilter !== 'all' && d.distDate.slice(0, 4) !== yearFilter) return false;
+      if (monthFilter !== 'all' && d.distDate.slice(5, 7) !== monthFilter) return false;
+      return true;
+    });
+  }, [distributions, yearFilter, monthFilter]);
 
   const handleDelete = (item: SaplingDistributionView) => {
     Alert.alert(t('common.delete'), `${item.farmerName} — ${item.saplingTypeName}`, [
@@ -118,7 +169,29 @@ export default function PlantsScreen() {
           })}
         </ScrollView>
 
-        {distributions.length === 0 ? (
+        {/* Year / Month Filter Dropdowns */}
+        <View style={styles.dateFiltersRow}>
+          <View style={{ flex: 1 }}>
+            <SelectDropdown
+              placeholder={t('plants.filterYear')}
+              options={yearOptions}
+              selectedValue={yearFilter}
+              onSelect={setYearFilter}
+              searchable={false}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <SelectDropdown
+              placeholder={t('plants.filterMonth')}
+              options={monthOptions}
+              selectedValue={monthFilter}
+              onSelect={setMonthFilter}
+              searchable={false}
+            />
+          </View>
+        </View>
+
+        {filteredDistributions.length === 0 ? (
           <EmptyStateCard
             icon="leaf-outline"
             title={t('plants.noDistributions')}
@@ -127,10 +200,10 @@ export default function PlantsScreen() {
           />
         ) : (
           <View style={styles.card}>
-            {distributions.map((dist, idx) => (
+            {filteredDistributions.map((dist, idx) => (
               <View
                 key={dist.id}
-                style={[styles.distRow, idx === distributions.length - 1 && styles.rowLast]}
+                style={[styles.distRow, idx === filteredDistributions.length - 1 && styles.rowLast]}
               >
                 <View style={{ flex: 1 }}>
                   <Text style={styles.distFarmer}>
@@ -221,7 +294,12 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: BorderRadius.sm,
   },
-  filterRow: { gap: Spacing.xs, paddingBottom: Spacing.md },
+  filterRow: { gap: Spacing.xs, paddingBottom: Spacing.sm },
+  dateFiltersRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
+  },
   chip: {
     minHeight: TouchTarget - 8,
     paddingHorizontal: Spacing.md,

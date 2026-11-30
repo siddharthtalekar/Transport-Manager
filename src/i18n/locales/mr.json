@@ -36,6 +36,12 @@
     "quickActions": "झटपट कामे",
     "totalFarmers": "एकूण शेतकरी",
     "activeTrips": "चालू ट्रिप्स",
+    "todaysTrips": "आजच्या ट्रिप्स",
+    "activeCrates": "चालू क्रेट्स",
+    "plantsCount": "एकूण रोपे",
+    "remainingPlantAmount": "रोपांचे बाकी पैसे",
+    "remainingAdvanceAmount": "उचल रक्कम",
+    "activeBhada": "चालू भाडे",
     "pendingBalance": "एकूण देणे बाकी",
     "recentActivity": "अलीकडील कामे",
     "recentTrips": "अलीकडील ट्रिप्स",
@@ -186,7 +192,9 @@
     "recovery": "वसुली / जमा",
     "advance": "उचल",
     "selectFarmer": "शेतकरी निवडा",
-    "enterValidAmount": "योग्य रक्कम टाका (> 0)"
+    "enterValidAmount": "योग्य रक्कम टाका (> 0)",
+    "cutAdvances": "उचल पैसे कापा",
+    "cutPlants": "रोपांचे पैसे कापा"
   },
   "plants": {
     "title": "रोपे",
@@ -202,7 +210,11 @@
     "noDistributions": "अजून कोणतीही रोपे दिलेली नाहीत",
     "addType": "नवीन रोप जोडा",
     "typeName": "रोपाचे नाव",
-    "defaultPrice": "ठरलेली किंमत (₹)"
+    "defaultPrice": "ठरलेली किंमत (₹)",
+    "filterYear": "वर्ष",
+    "filterMonth": "महिना",
+    "allYears": "सर्व वर्षे",
+    "allMonths": "सर्व महिने"
   },
   "settings": {
     "title": "सेटिंग्ज",

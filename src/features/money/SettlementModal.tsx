@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Switch,
   Alert,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -43,6 +44,8 @@ export function SettlementModal({
   const insets = useSafeAreaInsets();
   const [farmersList, setFarmersList] = useState<FarmerWithBalance[]>([]);
   const [selectedId, setSelectedId] = useState('');
+  const [deductAdvances, setDeductAdvances] = useState(true);
+  const [deductPlants, setDeductPlants] = useState(true);
   const [transportText, setTransportText] = useState('');
   const [paidNowText, setPaidNowText] = useState('');
   const [mode, setMode] = useState<PaymentMode>('cash');
@@ -54,6 +57,8 @@ export function SettlementModal({
       const target =
         (initialFarmerId ? list.find((f) => f.id === initialFarmerId) : undefined) ?? list[0];
       setSelectedId(target?.id ?? '');
+      setDeductAdvances(true);
+      setDeductPlants(true);
       setTransportText('');
       setMode('cash');
       if (target) {
@@ -80,11 +85,14 @@ export function SettlementModal({
     [farmersList, selectedId],
   );
 
-  const vegAmountPaise = selectedFarmer?.balance.vegetableAmountPaise ?? 0;
-  const advancesPaise = selectedFarmer?.balance.totalAdvancePaise ?? 0;
-  const saplingDuesPaise = selectedFarmer?.balance.totalSaplingDuePaise ?? 0;
-  const priorRecoveredPaise = selectedFarmer?.balance.totalRecoveredPaise ?? 0;
-  const priorSettledPaise = selectedFarmer?.balance.totalSettledPaise ?? 0;
+  const rawAdvancesPaise = selectedFarmer?.balance.remainingAdvancePaise ?? 0;
+  const rawSaplingDuesPaise = selectedFarmer?.balance.remainingSaplingDuePaise ?? 0;
+  const advancesPaise = deductAdvances ? rawAdvancesPaise : 0;
+  const saplingDuesPaise = deductPlants ? rawSaplingDuesPaise : 0;
+  const effectiveVeg = Math.max(
+    0,
+    (selectedFarmer?.balance.netBalancePaise ?? 0) + rawAdvancesPaise + rawSaplingDuesPaise,
+  );
 
   const transportPaise = useMemo(() => {
     const p = transportText.trim() ? rupeesToPaise(transportText.trim()) : 0;
@@ -92,14 +100,13 @@ export function SettlementModal({
   }, [transportText]);
 
   const settlementResult = useMemo(() => {
-    const effectiveVeg = Math.max(0, vegAmountPaise + priorRecoveredPaise - priorSettledPaise);
     return calcSettlement({
       vegAmountPaise: effectiveVeg,
       advancesPaise,
       saplingDuesPaise,
       transportPaise,
     });
-  }, [vegAmountPaise, priorRecoveredPaise, priorSettledPaise, advancesPaise, saplingDuesPaise, transportPaise]);
+  }, [effectiveVeg, advancesPaise, saplingDuesPaise, transportPaise]);
 
   const paidNowPaise = useMemo(() => {
     const p = paidNowText.trim() ? rupeesToPaise(paidNowText.trim()) : 0;
@@ -119,6 +126,13 @@ export function SettlementModal({
     }
   };
 
+  const updateSuggestedPaid = (nextDeductAdv: boolean, nextDeductPlants: boolean) => {
+    const nextAdv = nextDeductAdv ? rawAdvancesPaise : 0;
+    const nextSap = nextDeductPlants ? rawSaplingDuesPaise : 0;
+    const nextNet = Math.abs(effectiveVeg - nextAdv - nextSap - transportPaise);
+    setPaidNowText(nextNet > 0 ? String(nextNet / 100) : '');
+  };
+
   const handleConfirm = () => {
     if (!selectedFarmer) {
       Alert.alert(t('common.error'), t('money.selectFarmer'));
@@ -133,13 +147,21 @@ export function SettlementModal({
           ? 'complete'
           : 'partial';
 
+    const coveredPaise = settlementResult.farmerOwes
+      ? effectiveVeg + partialResult.paidPaise
+      : effectiveVeg;
+    let remainingCover = Math.max(0, coveredPaise);
+    const actualSaplingDeducted = Math.min(saplingDuesPaise, remainingCover);
+    remainingCover -= actualSaplingDeducted;
+    const actualAdvanceDeducted = Math.min(advancesPaise, remainingCover);
+
     saveSettlementRecord({
       farmerId: selectedFarmer.id,
       periodFrom: today,
       periodTo: today,
-      vegAmountPaise,
-      advanceDeductedPaise: advancesPaise,
-      saplingDeductedPaise: saplingDuesPaise,
+      vegAmountPaise: effectiveVeg,
+      advanceDeductedPaise: actualAdvanceDeducted,
+      saplingDeductedPaise: actualSaplingDeducted,
       transportPaise,
       netPaidPaise: partialResult.paidPaise,
       mode,
@@ -178,10 +200,45 @@ export function SettlementModal({
 
             {selectedFarmer ? (
               <>
+                {/* Separate selection toggles for Cut Advances & Cut Plants Money */}
+                <View style={styles.toggleCard}>
+                  <View style={styles.toggleRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.toggleLabel}>{t('money.cutAdvances')}</Text>
+                      <Text style={styles.toggleSub}>{formatRupees(rawAdvancesPaise)}</Text>
+                    </View>
+                    <Switch
+                      value={deductAdvances}
+                      onValueChange={(val) => {
+                        setDeductAdvances(val);
+                        updateSuggestedPaid(val, deductPlants);
+                      }}
+                      trackColor={{ false: Colors.border, true: Colors.primaryMuted }}
+                      thumbColor={deductAdvances ? Colors.primary : '#F4F4F5'}
+                    />
+                  </View>
+
+                  <View style={[styles.toggleRow, styles.toggleRowLast]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.toggleLabel}>{t('money.cutPlants')}</Text>
+                      <Text style={styles.toggleSub}>{formatRupees(rawSaplingDuesPaise)}</Text>
+                    </View>
+                    <Switch
+                      value={deductPlants}
+                      onValueChange={(val) => {
+                        setDeductPlants(val);
+                        updateSuggestedPaid(deductAdvances, val);
+                      }}
+                      trackColor={{ false: Colors.border, true: Colors.primaryMuted }}
+                      thumbColor={deductPlants ? Colors.primary : '#F4F4F5'}
+                    />
+                  </View>
+                </View>
+
                 <View style={styles.breakdownCard}>
                   <View style={styles.bRow}>
                     <Text style={styles.bLabel}>{t('money.vegetableAmount')}</Text>
-                    <Text style={styles.bVal}>{formatRupees(vegAmountPaise)}</Text>
+                    <Text style={styles.bVal}>{formatRupees(effectiveVeg)}</Text>
                   </View>
                   <View style={styles.bRow}>
                     <Text style={styles.bLabel}>- {t('money.advancesDeducted')}</Text>
@@ -326,6 +383,36 @@ const styles = StyleSheet.create({
     color: Colors.text,
     marginTop: Spacing.sm,
     marginBottom: Spacing.xs,
+  },
+  toggleCard: {
+    backgroundColor: Colors.background,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingHorizontal: Spacing.md,
+    marginTop: Spacing.sm,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: Spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+    gap: Spacing.sm,
+  },
+  toggleRowLast: {
+    borderBottomWidth: 0,
+  },
+  toggleLabel: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.text,
+  },
+  toggleSub: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    marginTop: 2,
   },
   breakdownCard: {
     backgroundColor: Colors.background,

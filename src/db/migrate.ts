@@ -225,5 +225,12 @@ function getMigrations(): Migration[] {
         `UPDATE trip_items SET big_crates = crates WHERE big_crates = 0 AND crates > 0`,
       ],
     },
+    {
+      version: 5,
+      sql: [
+        `ALTER TABLE markets ADD COLUMN bhada_per_crate_paise INTEGER NOT NULL DEFAULT 0`,
+        `ALTER TABLE trips ADD COLUMN default_bhada_per_crate_paise INTEGER NOT NULL DEFAULT 0`,
+      ],
+    },
   ];
 }

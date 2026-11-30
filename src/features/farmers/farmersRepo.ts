@@ -6,6 +6,7 @@ import {
   payments,
   saplingDistributions,
   saplingTypes,
+  settlements,
   tripItems,
   trips,
   vegetables,
@@ -79,6 +80,15 @@ export function getFarmerBalanceFromDb(farmerId: string): FarmerBalance {
     )
     .all();
 
+  const settleRows = db
+    .select({
+      advanceDeductedPaise: settlements.advanceDeductedPaise,
+      saplingDeductedPaise: settlements.saplingDeductedPaise,
+    })
+    .from(settlements)
+    .where(eq(settlements.farmerId, farmerId))
+    .all();
+
   return calcFarmerBalance(
     vegRows.map((v) => ({ amountPaise: v.amountPaise })),
     payRows.map((p) => ({
@@ -91,6 +101,7 @@ export function getFarmerBalanceFromDb(farmerId: string): FarmerBalance {
       paidInCash: s.paidInCash,
       isDeleted: s.isDeleted,
     })),
+    settleRows,
   );
 }
 

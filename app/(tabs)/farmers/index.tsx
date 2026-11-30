@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Spacing, Typography } from '@/theme';
-import { formatDate, formatRupees } from '@/utils/formatters';
+import { formatDate, formatRupees, todayIso } from '@/utils/formatters';
 import {
   EmptyStateCard,
   PrimaryButton,
@@ -47,7 +47,10 @@ export default function FarmersHomeScreen() {
   const [farmersList, setFarmersList] = useState<FarmerWithBalance[]>([]);
   const [villages, setVillages] = useState<string[]>([]);
   const [recentTrips, setRecentTrips] = useState<TripListItem[]>([]);
-  const [activeTripsCount, setActiveTripsCount] = useState(0);
+  const [todaysTripsCount, setTodaysTripsCount] = useState(0);
+  const [activeCratesCount, setActiveCratesCount] = useState(0);
+  const [remainingPlantPaise, setRemainingPlantPaise] = useState(0);
+  const [remainingAdvancePaise, setRemainingAdvancePaise] = useState(0);
 
   const [search, setSearch] = useState('');
   const [villageFilter, setVillageFilter] = useState<string>('all');
@@ -61,10 +64,20 @@ export default function FarmersHomeScreen() {
 
   const loadData = useCallback(() => {
     setBusinessName(getBusinessProfile().name);
-    setFarmersList(listFarmersWithBalance());
+    const farmers = listFarmersWithBalance();
+    setFarmersList(farmers);
     setVillages(listUniqueVillages());
     const allTrips = listTrips('all');
-    setActiveTripsCount(allTrips.filter((tr) => tr.status !== 'settled').length);
+    const today = todayIso();
+    const activeTrips = allTrips.filter((tr) => tr.status !== 'settled');
+    setTodaysTripsCount(allTrips.filter((tr) => tr.tripDate === today).length);
+    setActiveCratesCount(activeTrips.reduce((sum, tr) => sum + tr.totalCrates, 0));
+    setRemainingPlantPaise(
+      farmers.reduce((sum, f) => sum + f.balance.remainingSaplingDuePaise, 0),
+    );
+    setRemainingAdvancePaise(
+      farmers.reduce((sum, f) => sum + f.balance.remainingAdvancePaise, 0),
+    );
     setRecentTrips(allTrips.slice(0, 3));
   }, []);
 
@@ -73,16 +86,6 @@ export default function FarmersHomeScreen() {
       loadData();
     }, [loadData]),
   );
-
-  const { totalPayablePaise, totalRecoveryPaise } = useMemo(() => {
-    let payable = 0;
-    let recovery = 0;
-    for (const f of farmersList) {
-      if (f.balance.netBalancePaise > 0) payable += f.balance.netBalancePaise;
-      else if (f.balance.netBalancePaise < 0) recovery += Math.abs(f.balance.netBalancePaise);
-    }
-    return { totalPayablePaise: payable, totalRecoveryPaise: recovery };
-  }, [farmersList]);
 
   const villageOptions: DropdownOption[] = useMemo(
     () => [
@@ -167,7 +170,7 @@ export default function FarmersHomeScreen() {
 
           <View style={styles.heroGrid}>
             <View style={styles.heroRow}>
-              <View style={styles.heroCell}>
+              <View style={styles.heroCompactCard}>
                 <Text style={styles.heroVal} numberOfLines={1} adjustsFontSizeToFit>
                   {farmersList.length}
                 </Text>
@@ -175,31 +178,50 @@ export default function FarmersHomeScreen() {
                   {t('home.totalFarmers')}
                 </Text>
               </View>
-              <View style={styles.heroCell}>
+              <View style={styles.heroCompactCard}>
                 <Text style={styles.heroVal} numberOfLines={1} adjustsFontSizeToFit>
-                  {activeTripsCount}
+                  {todaysTripsCount}
                 </Text>
                 <Text style={styles.heroLbl} numberOfLines={1}>
-                  {t('home.activeTrips')}
+                  {t('home.todaysTrips')}
+                </Text>
+              </View>
+              <View style={styles.heroCompactCard}>
+                <Text style={styles.heroVal} numberOfLines={1} adjustsFontSizeToFit>
+                  {activeCratesCount}
+                </Text>
+                <Text style={styles.heroLbl} numberOfLines={1}>
+                  {t('home.activeCrates')}
                 </Text>
               </View>
             </View>
+
             <View style={styles.heroRow}>
-              <View style={styles.heroCell}>
-                <Text style={styles.heroVal} numberOfLines={1} adjustsFontSizeToFit>
-                  {formatRupees(totalPayablePaise)}
-                </Text>
-                <Text style={styles.heroLbl} numberOfLines={1}>
-                  {t('money.totalPayable')}
-                </Text>
+              <View style={styles.heroStatCard}>
+                <View style={styles.heroStatIcon}>
+                  <Ionicons name="leaf" size={18} color={Colors.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.heroVal} numberOfLines={1} adjustsFontSizeToFit>
+                    {formatRupees(remainingPlantPaise)}
+                  </Text>
+                  <Text style={styles.heroLbl} numberOfLines={1}>
+                    {t('home.remainingPlantAmount')}
+                  </Text>
+                </View>
               </View>
-              <View style={styles.heroCell}>
-                <Text style={styles.heroVal} numberOfLines={1} adjustsFontSizeToFit>
-                  {formatRupees(totalRecoveryPaise)}
-                </Text>
-                <Text style={styles.heroLbl} numberOfLines={1}>
-                  {t('money.pendingRecovery')}
-                </Text>
+              <View style={styles.heroStatCard}>
+                <View style={styles.heroStatIcon}>
+                  <Ionicons name="cash" size={18} color={Colors.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.heroVal} numberOfLines={1} adjustsFontSizeToFit>
+                    {formatRupees(remainingAdvancePaise)}
+                  </Text>
+                  <Text style={styles.heroLbl} numberOfLines={1}>
+                    {t('home.remainingAdvanceAmount')}
+                  </Text>
+                </View>
               </View>
             </View>
           </View>
@@ -508,13 +530,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: Spacing.sm,
   },
-  heroCell: {
+  heroCompactCard: {
     flex: 1,
     minWidth: 0,
-    backgroundColor: 'rgba(255,255,255,0.13)',
+    backgroundColor: 'rgba(255,255,255,0.14)',
     borderRadius: BorderRadius.md,
     paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.sm,
+    alignItems: 'center',
+  },
+  heroStatCard: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderRadius: BorderRadius.md,
+    paddingVertical: Spacing.sm + 2,
     paddingHorizontal: Spacing.md,
+  },
+  heroStatIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: BorderRadius.full,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   heroVal: {
     fontSize: Typography.sizes.lg,
