@@ -28,15 +28,20 @@ export default function RootLayout() {
 
   useEffect(() => {
     async function boot() {
-      // 1. Run DB migrations (idempotent, safe to call every startup)
-      await runMigrations();
-      // 2. Restore saved language preference if any
-      const savedLang = getLanguagePreference();
-      if (savedLang && (savedLang === 'en' || savedLang === 'mr' || savedLang === 'hi')) {
-        await i18n.changeLanguage(savedLang);
+      try {
+        // 1. Run DB migrations (idempotent, safe to call every startup)
+        await runMigrations();
+        // 2. Restore saved language preference if any
+        const savedLang = getLanguagePreference();
+        if (savedLang && (savedLang === 'en' || savedLang === 'mr' || savedLang === 'hi')) {
+          await i18n.changeLanguage(savedLang);
+        }
+      } catch (err) {
+        console.error('Boot error:', err);
+      } finally {
+        // 3. Always load lock config so app never hangs on splash spinner
+        await initialize();
       }
-      // 3. Load lock config from SecureStore
-      await initialize();
     }
     boot();
   }, [initialize]);
